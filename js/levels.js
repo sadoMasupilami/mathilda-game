@@ -50,7 +50,7 @@ export const LEVELS = [
     length: 5300,
     pit: 'water',
     waterY: 520,
-    top: -120,
+    top: -200,
     start: 140,
     ground: [
       { pts: [[-60, 440], [500, 440], [750, 410], [1000, 440], [1250, 400], [1450, 440], [1560, 440]] },
@@ -74,7 +74,7 @@ export const LEVELS = [
     ],
     checkpoints: [1320, 1900, 3520],
     signs: [
-      { x: 300, text: 'Rollen mit  ←  →', touch: 'Rollen: ◀ ▶ drücken' },
+      { x: 250, text: 'Rollen mit  ←  →', touch: 'Rollen: ◀ ▶ drücken' },
       { x: 1210, text: 'Springen mit  ↑  oder Leertaste', touch: 'Springen: ⬆ drücken', range: 300 },
       { x: 1990, text: 'Hüpf auf die Krähe drauf!' },
       { x: 3520, text: 'Da oben glitzert etwas …', icon: '?' },
@@ -99,7 +99,7 @@ export const LEVELS = [
     length: 6050,
     pit: 'water',
     waterY: 520,
-    top: -160,
+    top: -250,
     start: 120,
     ground: [
       { pts: [[-60, 440], [700, 440], [950, 405], [1200, 450], [1450, 410], [1650, 440], [1800, 440]] },

@@ -552,6 +552,26 @@ export class Game {
     this.lastStars = this.starsFor(0, this.flakesTotal);
   }
 
+  /** Ist gerade ein Hinweisschild zu lesen? Schilder gehen vor Flockes Sprech- und Denkblase. */
+  signUp() {
+    return this.world.signs.some((s) => s.show > 0.3);
+  }
+
+  /** Liegt ein Bildschirm-Rechteck (Mitte cx, Oberkante y, halbe Breite hw, Höhe h) auf Flockes Körper? */
+  coversFlocke(cx, y, hw, h) {
+    const p = this.player;
+    if (!p || p.alpha <= 0) return false;
+    const px = p.x - this.cam.x;
+    return cx + hw > px - PHYS.R && cx - hw < px + PHYS.R && y + h > p.topY() - this.cam.y && y < p.y + PHYS.R - this.cam.y;
+  }
+
+  /** Unterkante des Banners oben in der Mitte (Bildschirm). */
+  bannerBottom() {
+    const k = this.uiK || 1;
+    const sf = this.safe || {};
+    return Math.max(12 + (sf.t || 0) + 60 * k, this.hudBottom || 0) + 12 + 56 * k;
+  }
+
   /** Bildschirm wackeln lassen (nicht bei „Bewegung reduzieren“). */
   addShake(a) {
     if (this.motionMQ && this.motionMQ.matches) return;
@@ -588,8 +608,18 @@ export class Game {
       }
     }
     if (this.say) {
-      this.say.t += dt;
-      if (this.say.t > this.say.dur) this.say = null;
+      if (this.signUp()) {
+        // Schilder gehen vor: Der Spruch wartet (höchstens 4 s) und kommt danach von vorn
+        if (this.say.t > 0) {
+          this.say.t = 0;
+          this.say.side = 0;
+        }
+        this.say.wait = (this.say.wait || 0) + dt;
+        if (this.say.wait > 4) this.say = null;
+      } else {
+        this.say.t += dt;
+        if (this.say.t > this.say.dur) this.say = null;
+      }
     }
     if (!this.banner && this.bannerQ.length) this.banner = this.bannerQ.shift();
     const p = this.player;
@@ -651,15 +681,25 @@ export class Game {
     this.acc = 0;
     this.banner = null;
     for (const s of w.signs) s.show = 0;
-    const fin = { t: 0, onDone, done: false, hop: 0.9, fw: 0.3, act: 0.2, n: 0, gy: p.y, rockets: [], said: false };
+    const fin = { t: 0, onDone, done: false, hop: 0.9, fw: 0.3, act: 0.2, n: 0, gy: p.y, rockets: [], said: false, down: null };
+    // Nur ein frischer Druck nach 1,5 s beendet das Finale: keine gehaltene Taste,
+    // kein Loslassen des Sprung-Fingers, kein Tipp auf den Ton-Knopf.
     fin.skip = (e) => {
-      if (this.fin !== fin || fin.done || this.state !== 'finale' || fin.t < 1.5) return;
-      if (e.type === 'keydown' && !['Enter', 'NumpadEnter', 'Space', 'Escape'].includes(e.code)) return;
-      // nach dem Loslassen kurz warten, damit derselbe Tipp keinen Knopf auf der nächsten Seite trifft
-      if (e.type === 'pointerup') setTimeout(() => this.fin === fin && this.endFinale(), 150);
-      else this.endFinale();
+      if (this.fin !== fin || fin.done || this.state !== 'finale') return;
+      if (e.type === 'keydown') {
+        if (e.repeat || fin.t < 1.5 || !['Enter', 'NumpadEnter', 'Space', 'Escape'].includes(e.code)) return;
+        this.endFinale();
+      } else if (e.type === 'pointerdown') {
+        const onButton = e.target && e.target.closest && e.target.closest('button, #hud');
+        fin.down = fin.t >= 1.5 && !onButton ? e.pointerId : null;
+      } else if (fin.down !== null && e.pointerId === fin.down) {
+        // nach dem Loslassen kurz warten, damit derselbe Tipp keinen Knopf auf der nächsten Seite trifft
+        fin.down = null;
+        setTimeout(() => this.fin === fin && this.endFinale(), 150);
+      }
     };
     this.fin = fin;
+    window.addEventListener('pointerdown', fin.skip);
     window.addEventListener('pointerup', fin.skip);
     window.addEventListener('keydown', fin.skip);
     this.cam.x = clamp(p.x - this.W * 0.5, 0, Math.max(0, w.length - this.W));
@@ -759,6 +799,7 @@ export class Game {
   stopFinaleInput() {
     const f = this.fin;
     if (f && f.skip) {
+      window.removeEventListener('pointerdown', f.skip);
       window.removeEventListener('pointerup', f.skip);
       window.removeEventListener('keydown', f.skip);
       f.skip = null;
@@ -808,18 +849,14 @@ export class Game {
     }
     const p = this.player;
     if (!p || p.alpha <= 0) return;
-    if (this.say && this.say.t > 0) {
+    const signUp = this.signUp();
+    if (this.say && this.say.t > 0 && !signUp) {
       const sy = this.say;
       const a = clamp(Math.min(sy.t / 0.15, (sy.dur - sy.t) / 0.3), 0, 1);
       const pop = sy.t < 0.25 ? 0.7 + 0.3 * Math.sin((sy.t / 0.25) * Math.PI * 0.5) * 1.06 : 1;
-      this.drawBubble(ctx, sy.text, null, a, pop, k);
-    } else if (
-      this.state === 'play' &&
-      p.state === 'play' &&
-      p.idleT > 6 &&
-      this.world.parts.some((q) => !q.got) &&
-      !this.world.signs.some((s) => s.show > 0.3)
-    ) {
+      // einmal neben Flocke gerückt, bleibt der Spruch dort (kein Hin- und Herspringen)
+      sy.side = this.drawBubble(ctx, sy.text, null, a, pop, k, sy.side);
+    } else if (this.state === 'play' && p.state === 'play' && p.idleT > 6 && this.world.parts.some((q) => !q.got) && !signUp) {
       // Denkblase: Welches Teil fehlt noch? (das nächste)
       let best = null;
       for (const q of this.world.parts) if (!q.got && (!best || Math.abs(q.x - p.x) < Math.abs(best.x - p.x))) best = q;
@@ -845,8 +882,12 @@ export class Game {
     }
   }
 
-  /** Blase über Flocke: Sprechblase (text) oder Denkblase (Teil + „?“). */
-  drawBubble(ctx, text, partId, a, pop, k) {
+  /**
+   * Blase über Flocke: Sprechblase (text) oder Denkblase (Teil + „?“).
+   * Passt sie nicht über seinen Kopf (z. B. unter dem Banner), sitzt sie neben ihm (side ±1) – nie auf ihm.
+   * Gibt die benutzte Seite zurück (0 = über dem Kopf).
+   */
+  drawBubble(ctx, text, partId, a, pop, k, side = 0) {
     const p = this.player;
     const sf = this.safe || {};
     const think = !text;
@@ -857,9 +898,13 @@ export class Game {
     const px = p.x - this.cam.x;
     const top = p.topY() - this.cam.y;
     const hudB = Math.max(12 + (sf.t || 0) + 60 * k, this.hudBottom || 0);
-    const minY = (this.banner ? hudB + 12 + 56 * k : hudB) + 8;
-    const cx = clamp(px + (think ? 34 * k : 0), (w * k) / 2 + 8 + (sf.l || 0), this.W - (w * k) / 2 - 8 - (sf.r || 0));
-    const cy = Math.max(minY, top - (think ? 30 : 18) * k - h * k) + (h * k) / 2;
+    const minY = (this.banner ? this.bannerBottom() : hudB) + 8;
+    const above = top - (think ? 30 : 18) * k - h * k;
+    const lo = (w * k) / 2 + 8 + (sf.l || 0);
+    const hi = this.W - (w * k) / 2 - 8 - (sf.r || 0);
+    if (!side && above < minY) side = px < this.W / 2 ? 1 : -1;
+    const cx = clamp(side ? px + side * (PHYS.R + 12 + (w * k) / 2) : px + (think ? 34 * k : 0), lo, hi);
+    const cy = side ? clamp(top + (h * k) / 2, minY + (h * k) / 2, this.H - (h * k) / 2 - 8) : above + (h * k) / 2;
     ctx.globalAlpha = a;
     ctx.translate(cx, cy);
     ctx.scale(k * pop, k * pop);
@@ -879,8 +924,11 @@ export class Game {
         ctx.fill();
       }
       const dy = (top - cy) / (k * pop);
+      const hx = (px - cx) / (k * pop) + side * 18;
+      const hy = (top + 14 * k - cy) / (k * pop);
       for (const [f, r] of [[0.45, 5], [0.75, 3.5]]) {
-        A.circle(ctx, tx * f * 0.6 - 8 * f, h / 2 + (dy - h / 2) * f, r);
+        if (side) A.circle(ctx, (-side * w) / 2 + (hx + (side * w) / 2) * f, hy * f, r);
+        else A.circle(ctx, tx * f * 0.6 - 8 * f, h / 2 + (dy - h / 2) * f, r);
         ctx.fill();
         ctx.stroke();
       }
@@ -894,16 +942,24 @@ export class Game {
       A.rr(ctx, -w / 2, -h / 2, w, h, 16);
       ctx.fill();
       ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(tx - 8, h / 2 - 1);
-      ctx.lineTo(tx, h / 2 + 11);
-      ctx.lineTo(tx + 8, h / 2 - 1);
+      // Spitze zeigt zu Flocke: nach unten – oder von der Seite zu seinem Kopf
+      const ty = clamp((top + 16 * k - cy) / (k * pop), -h / 2 + 12, h / 2 - 12);
+      const tail = (d) => {
+        ctx.beginPath();
+        if (side) {
+          ctx.moveTo((-side * w) / 2 + side * d, ty - 8);
+          ctx.lineTo((-side * w) / 2 - side * 11, ty);
+          ctx.lineTo((-side * w) / 2 + side * d, ty + 8);
+        } else {
+          ctx.moveTo(tx - 8, h / 2 - d);
+          ctx.lineTo(tx, h / 2 + 11);
+          ctx.lineTo(tx + 8, h / 2 - d);
+        }
+      };
+      tail(1);
       ctx.closePath();
       ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(tx - 8, h / 2);
-      ctx.lineTo(tx, h / 2 + 11);
-      ctx.lineTo(tx + 8, h / 2);
+      tail(0);
       ctx.stroke();
       ctx.fillStyle = '#244a78';
       ctx.textAlign = 'center';
@@ -911,6 +967,7 @@ export class Game {
       ctx.fillText(text, 0, 1);
     }
     ctx.restore();
+    return side;
   }
 
   kill(type, cause = '') {
@@ -931,10 +988,13 @@ export class Game {
         this.sound.sfx('splash');
         this.floatText('Platsch!', p.x, def.waterY - 60);
       } else {
-        this.sound.sfx('deny');
+        // Der Pfiff beim Fallen (interact) ist hier der Ton – kein zusätzlicher „falsch“-Ton
+        if (!this.world.fallWhistle) this.sound.sfx('whistle');
         this.floatText('Huiii …', p.x, p.y - 160);
       }
     } else {
+      // „Puh, heiß!“ nicht unter „Autsch, zu heiß!“ stehen lassen
+      this.particles = this.particles.filter((q) => !(q.kind === 'text' && q.text === 'Puh, heiß!'));
       this.sound.sfx(cause === 'icicle' ? 'crack' : 'sizzle');
       this.steam(p.x, p.y);
       this.floatText(cause === 'icicle' ? 'Bonk! Aua!' : 'Autsch, zu heiß!', p.x, p.y - 110);
@@ -1005,7 +1065,10 @@ export class Game {
     p.state = 'exit';
     p.happy = 5;
     this.exitT = 0;
+    // Level zu Ende: auch wartende Banner und Flockes Spruch weg
     this.banner = null;
+    this.bannerQ = [];
+    this.say = null;
     this.sound.sfx('win');
     const ex = this.world.exit;
     for (let i = 0; i < 60; i++) {
@@ -1193,14 +1256,16 @@ export class Game {
     const tx = clamp(p.x - this.W * 0.4 + p.facing * this.W * 0.06, 0, Math.max(0, w.length - this.W));
     let ty = p.y - this.H * 0.6;
     const top = p.topY();
-    if (top - ty < 80) ty = top - 80;
+    // Kopf nicht unter das Banner: dann mehr Platz oben, und steckt er schon darunter, schneller nachziehen
+    const m = this.banner ? this.bannerBottom() + 12 : 80;
+    if (top - ty < m) ty = top - m;
     ty = clamp(ty, lim.min, lim.max);
     if (snap) {
       this.cam.x = tx;
       this.cam.y = ty;
     } else {
       this.cam.x += (tx - this.cam.x) * (1 - Math.exp(-dt * 5));
-      this.cam.y += (ty - this.cam.y) * (1 - Math.exp(-dt * 3.5));
+      this.cam.y += (ty - this.cam.y) * (1 - Math.exp(-dt * (this.banner && top - this.cam.y < m ? 9 : 3.5)));
     }
   }
 
@@ -1567,7 +1632,7 @@ export class Game {
       ctx.stroke();
       ctx.restore();
     }
-    A.drawPart(ctx, pt.id, pt.x, y, small || 1.25);
+    A.drawPart(ctx, pt.id, pt.x, y, small || 1.25, this.look && this.look.scarf);
     // kleines Glitzern
     const sp = (t * 1.3 + pt.x * 0.01) % 1;
     ctx.save();
@@ -1974,11 +2039,14 @@ export class Game {
     const k = this.uiK || 1;
     const safe = this.safe || { l: 0, r: 0, t: 0, b: 0 };
     const p = this.player;
-    // Die Blase sitzt immer über Flockes Kopf (er wächst mit jedem Teil), nie darauf.
+    // Die Blase sitzt über Flockes Kopf (er wächst mit jedem Teil), nie darauf.
     const tall = p ? p.y + PHYS.R - p.topY() : 48;
     const topMin = Math.max(this.hudBottom || 70, safe.t + 12 + 60 * k) + 10;
     for (const s of this.world.signs) {
-      if (s.show <= 0.01) continue;
+      if (s.show <= 0.01) {
+        s.side = 0;
+        continue;
+      }
       const text = (this.isTouch && s.touch) || s.text;
       const lines = text.split('\n');
       ctx.font = `bold 17px ${FONT}`;
@@ -1986,9 +2054,19 @@ export class Game {
       for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
       const bw = tw + 28;
       const bh = lines.length * 22 + 18;
-      const sx = clamp(s.x - this.cam.x, safe.l + (bw * k) / 2 + 8, this.W - safe.r - (bw * k) / 2 - 8);
+      const hw = (bw * k) / 2;
+      const lo = safe.l + hw + 8;
+      const hi = this.W - safe.r - hw - 8;
       const anchorY = s.y - Math.max(92, tall + 24) - (12 * k - 12);
       const sy = Math.max(topMin, anchorY - this.cam.y - bh * k);
+      // Läge die Blase auf Flocke (Sprung, Plattform, oben am Rand), rückt sie neben ihn
+      // und bleibt dort, bis das Schild wieder verschwindet.
+      const beside = (side) => p.x - this.cam.x + side * (PHYS.R + 12 + hw);
+      if (p && !s.side && this.coversFlocke(clamp(s.x - this.cam.x, lo, hi), sy, hw, (bh + 12) * k)) {
+        s.side = s.x >= p.x ? 1 : -1;
+        if (beside(s.side) < lo || beside(s.side) > hi) s.side = -s.side;
+      }
+      const sx = clamp(s.side ? beside(s.side) : s.x - this.cam.x, lo, hi);
       const e = s.show;
       ctx.save();
       ctx.globalAlpha = e;
@@ -2070,7 +2148,7 @@ export class Game {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-    A.drawPart(ctx, best.id, 0, 0, Math.min(1, (0.75 * (SMALL_PARTS[best.id] || 1.25)) / 1.25));
+    A.drawPart(ctx, best.id, 0, 0, Math.min(1, (0.75 * (SMALL_PARTS[best.id] || 1.25)) / 1.25), this.look && this.look.scarf);
     ctx.restore();
   }
 
