@@ -16,6 +16,9 @@ const GROUND_STYLES = {
   night: { body: ['#a7b2e0', '#5d6aa6'], band: '#eef1ff', bandH: 16, edge: 'rgba(90,105,170,0.7)', top: '#ffffff', dot: 'rgba(255,255,255,0.3)' },
 };
 
+// Kleine Teile (Augen, Mund …) werden als Sammel-Objekt größer und in einer Schneeblase gezeigt.
+const SMALL_PARTS = { augen: 1.8, mund: 1.7, knoepfe: 1.45, nase: 1.45, armL: 1.3, armR: 1.3 };
+
 const hitCircles = (circles, x, y, r) => {
   for (const c of circles) if (dist2(c.x, c.y, x, y) < (c.r + r) * (c.r + r)) return true;
   return false;
@@ -529,11 +532,20 @@ export class Game {
   updateExit(dt) {
     const p = this.player;
     const ex = this.world.exit;
+    if (this.exitT === 0) this.exitFrom = p.x;
     this.exitT += dt;
-    p.vx = 120;
-    p.x = Math.min(p.x + 90 * dt, ex.x + 10);
-    p.roll += (90 * dt) / PHYS.R;
-    if (this.exitT > 0.5) p.alpha = Math.max(0, 1 - (this.exitT - 0.5) * 2.5);
+    // Flocke rollt durch die Tür ins Iglu: zur Türmitte und dabei kleiner (er rollt nach hinten hinein)
+    const u = clamp(this.exitT / 0.7, 0, 1);
+    const e = u * u * (3 - 2 * u);
+    const nx = this.exitFrom + (ex.x - 4 - this.exitFrom) * e;
+    p.roll += (nx - p.x) / PHYS.R + dt * 4 * (1 - u);
+    p.x = nx;
+    p.vx = 120 * (1 - u);
+    const kEnd = Math.min(0.6, 32 / Math.max(1, p.y + PHYS.R - p.topY()));
+    this.exitK = 1 - (1 - kEnd) * e;
+    if (this.exitT > 0.75) p.alpha = Math.max(0, 1 - (this.exitT - 0.75) * 3);
+    // Drinnen angekommen: das Iglu leuchtet auf
+    if (this.exitT >= 0.9 && this.exitT - dt < 0.9) this.sparkle(ex.x - 4, ex.y - 38, 6, '#ffe08a');
     if (this.exitT > 1.7 && this.state === 'exiting') {
       this.state = 'complete';
       const ratio = this.flakesTotal ? this.flakesGot / this.flakesTotal : 1;
@@ -589,15 +601,39 @@ export class Game {
     const p = this.player;
     for (const ic of w.icicles) {
       switch (ic.state) {
-        case 'hang':
-          if (p.state === 'play' && Math.abs(p.x - ic.x) < 105) {
+        case 'hang': {
+          // Vorführ-Zapfen: fällt einmal harmlos, während Flocke noch weit weg ist
+          const demo = ic.demoAt != null && !ic.demoDone && p.x > ic.demoAt && ic.x < this.cam.x + this.W - 40;
+          if (p.state === 'play' && (Math.abs(p.x - ic.x) < 105 || demo)) {
+            ic.demo = demo && Math.abs(p.x - ic.x) >= 105;
+            ic.demoDone = true;
             ic.state = 'shake';
             ic.timer = 0.35;
+            ic.crumbT = 0;
             this.sound.sfx('shake');
+            this.sound.sfx('tinkle');
           }
           break;
+        }
         case 'shake':
           ic.timer -= dt;
+          ic.crumbT -= dt;
+          if (ic.crumbT <= 0) {
+            // Eiskrümel rieseln als Warnung herunter
+            ic.crumbT = 0.08;
+            this.particles.push({
+              x: ic.x + (Math.random() - 0.5) * 10,
+              y: ic.top + 4,
+              vx: 0,
+              vy: 40,
+              g: 600,
+              life: 0.5,
+              max: 0.5,
+              size: 2,
+              color: '#e8f4ff',
+              kind: 'dot',
+            });
+          }
           if (ic.timer <= 0) {
             ic.state = 'fall';
             ic.y = ic.top;
@@ -613,6 +649,10 @@ export class Game {
             ic.timer = 2.5;
             this.shards(ic.x, gy);
             if (Math.abs(p.x - ic.x) < 500) this.sound.sfx('crack');
+            if (ic.demo) {
+              ic.demo = false;
+              this.floatText('Klirr!', ic.x, gy - 50);
+            }
           }
           break;
         }
@@ -837,6 +877,7 @@ export class Game {
       this.drawDecor(ctx, d, t);
     }
     this.drawGround(ctx, x0, x1);
+    for (const pl of w.platforms) if (pl.x + pl.w >= x0 - 50 && pl.x <= x1 + 50) A.platformRopes(ctx, pl);
     for (const pl of w.platforms) {
       if (pl.x + pl.w < x0 - 50 || pl.x > x1 + 50) continue;
       A.platformArt(ctx, pl, t);
@@ -844,7 +885,8 @@ export class Game {
     const ex = w.exit;
     if (ex.x > x0 - 300 && ex.x < x1 + 100) {
       const open = this.state !== 'menu' && this.allParts();
-      A.igloo(ctx, ex.x, ex.y + 3, open, t);
+      const inside = this.state === 'exiting' || this.state === 'complete';
+      A.igloo(ctx, ex.x, ex.y + 3, open, t, inside ? clamp((this.exitT - 0.9) / 0.4, 0, 1) : 0);
     }
     for (const c of w.checkpoints) if (c.x > x0 - 100 && c.x < x1 + 100) A.lanternPost(ctx, c.x, c.y + 3, c.lit, t);
     for (const s of w.signs) if (s.x > x0 - 80 && s.x < x1 + 80) A.signPost(ctx, s.x, s.y + 3, s.icon || '!');
@@ -865,18 +907,16 @@ export class Game {
       const hop = c.state === 'walk' ? Math.abs(Math.sin(c.t * 7)) * 4 : 0;
       A.crow(ctx, c.x, c.y + 2 - hop, c.dir, c.t, c.state === 'fly');
     }
-    for (const ic of w.icicles) {
-      if (ic.x < x0 - 40 || ic.x > x1 + 40) continue;
-      if (ic.state === 'hang') A.icicle(ctx, ic.x, ic.top, ic.len);
-      else if (ic.state === 'shake') A.icicle(ctx, ic.x + Math.sin(t * 90) * 2, ic.top, ic.len);
-      else if (ic.state === 'fall') A.icicle(ctx, ic.x, ic.y, ic.len);
-      else if (ic.state === 'grow') A.icicle(ctx, ic.x, ic.top, ic.len * ic.grow, 14 * Math.max(0.3, ic.grow));
-    }
+    if (w.icicles.length) this.drawIcicles(ctx, x0, x1, t);
 
     const p = this.player;
     if (p) {
+      const entering = p.state === 'exit' && (this.state === 'exiting' || this.state === 'complete');
+      if (entering) this.enterIgloo(ctx, p);
+      else this.drawIceReflection(ctx, p, t);
       this.drawShadow(ctx, p);
       p.draw(ctx, t);
+      if (entering) ctx.restore();
     }
     this.drawParticles(ctx);
     ctx.restore();
@@ -932,6 +972,59 @@ export class Game {
     ctx.fill();
   }
 
+  /**
+   * Beim Hineinrollen (mit ctx.restore() beenden): Flocke wird zur Tür hin kleiner, und sobald er
+   * hineinpasst, ist er nur noch in der Türöffnung (und links davon) zu sehen.
+   */
+  enterIgloo(ctx, p) {
+    const x = this.world.exit.x;
+    const y = this.world.exit.y + 3;
+    const left = this.cam.x - 100;
+    ctx.save();
+    if (this.exitT > 0.6) {
+      ctx.beginPath();
+      ctx.rect(left, this.cam.y - 800, Math.max(0, x - 20 - left), this.H + 1600);
+      ctx.moveTo(x - 20, y + 20);
+      ctx.lineTo(x - 20, y - 22);
+      ctx.quadraticCurveTo(x - 20, y - 38, x - 4, y - 38);
+      ctx.quadraticCurveTo(x + 12, y - 38, x + 12, y - 22);
+      ctx.lineTo(x + 12, y + 20);
+      ctx.closePath();
+      ctx.clip();
+    }
+    const k = this.exitK ?? 1;
+    const fy = p.y + PHYS.R;
+    ctx.translate(p.x, fy);
+    ctx.scale(k, k);
+    ctx.translate(-p.x, -fy);
+  }
+
+  /** Spiegelbild auf dem glatten Eis (Flocke und Krähen). */
+  drawIceReflection(ctx, p, t) {
+    const w = this.world;
+    const mirror = (x, bottom, draw) => {
+      const seg = w.ground.segAt(x);
+      if (!seg || seg.type !== 'ice') return;
+      const gy = seg.eval(x).y;
+      if (gy - bottom > 220) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(seg.x0, gy + 2, seg.x1 - seg.x0, 400);
+      ctx.clip();
+      ctx.globalAlpha = 0.28;
+      ctx.translate(0, 2 * gy);
+      ctx.scale(1, -1);
+      draw();
+      ctx.restore();
+    };
+    for (const c of w.crows) {
+      if (c.state !== 'walk' || c.x < this.cam.x - 60 || c.x > this.cam.x + this.W + 60) continue;
+      const hop = Math.abs(Math.sin(c.t * 7)) * 4;
+      mirror(c.x, c.y, () => A.crow(ctx, c.x, c.y + 2 - hop, c.dir, c.t, false));
+    }
+    if (p.alpha > 0) mirror(p.x, p.y + PHYS.R, () => p.draw(ctx, t));
+  }
+
   drawPartPickup(ctx, pt, t) {
     const bob = Math.sin(t * 2.4 + pt.x) * 5;
     const y = pt.y + bob;
@@ -950,7 +1043,26 @@ export class Game {
       ctx.fill();
     }
     ctx.restore();
-    A.drawPart(ctx, pt.id, pt.x, y, 1.25);
+    const small = SMALL_PARTS[pt.id];
+    if (small) {
+      // glänzende Schneeblase, damit kleine Teile gut zu erkennen sind
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      A.circle(ctx, pt.x, y, 30);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(pt.x, y, 22, 3.6, 4.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    A.drawPart(ctx, pt.id, pt.x, y, small || 1.25);
     // kleines Glitzern
     const sp = (t * 1.3 + pt.x * 0.01) % 1;
     ctx.save();
@@ -998,12 +1110,12 @@ export class Game {
     ctx.lineTo(x1 + 20, top);
     ctx.closePath();
     ctx.fill();
-    // kleine Zapfen (nur Deko)
-    ctx.fillStyle = '#8fb8e6';
+    // kleine Zapfen (nur Deko) – blasser und kürzer als die gefährlichen
+    ctx.fillStyle = 'rgba(120,150,205,0.6)';
     const start = Math.floor(x0 / 55) * 55;
     for (let x = start; x < x1 + 60; x += 55) {
       if (this.world.icicles.some((ic) => Math.abs(ic.x - x) < 30)) continue;
-      const len = 8 + hash(x) * 20;
+      const len = 8 + hash(x) * 14;
       const y = cy(x) - 2;
       ctx.beginPath();
       ctx.moveTo(x - 5, y);
@@ -1017,6 +1129,54 @@ export class Game {
     ctx.beginPath();
     for (let x = x0 - 20; x <= x1 + 20; x += 10) ctx.lineTo(x, cy(x) - 1);
     ctx.stroke();
+  }
+
+  drawIcicles(ctx, x0, x1, t) {
+    const w = this.world;
+    for (const ic of w.icicles) {
+      if (ic.x < x0 - 60 || ic.x > x1 + 60) continue;
+      const iw = ic.w || 14;
+      // Schatten am Boden: Hier fällt gleich etwas herunter!
+      const gy = w.ground.heightAt(ic.x);
+      if (gy !== null && ic.state !== 'broken') {
+        let rx = 20;
+        let a = 0.32;
+        if (ic.state === 'grow') {
+          rx = 20 * ic.grow;
+          a = 0.32 * ic.grow;
+        } else if (ic.state === 'shake') {
+          rx = 22;
+          a = 0.45 + 0.2 * Math.sin(t * 30);
+        } else if (ic.state === 'fall') {
+          const k = clamp((ic.y + ic.len - ic.top) / Math.max(1, gy - ic.top), 0, 1);
+          rx = 14 + 14 * k;
+          a = 0.45 + 0.35 * k;
+        }
+        ctx.fillStyle = `rgba(20,25,70,${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(ic.x, gy + 3, rx, 5.5, 0, 0, TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(ic.x, gy + 3, rx * 0.55, 3, 0, 0, TAU);
+        ctx.fill();
+        if (ic.state === 'shake') {
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(255,110,110,0.75)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(ic.x, gy + 3, rx + 5, 8, 0, 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      if (ic.state === 'hang') {
+        // ab und zu ein kurzes Zittern – der Zapfen sitzt locker
+        const jig = (t * 0.8 + ic.x * 0.01) % 3 < 0.25 ? Math.sin(t * 40) * 1.2 : 0;
+        A.icicle(ctx, ic.x + jig, ic.top, ic.len, iw, true);
+      } else if (ic.state === 'shake') A.icicle(ctx, ic.x + Math.sin(t * 90) * 2, ic.top, ic.len, iw, true);
+      else if (ic.state === 'fall') A.icicle(ctx, ic.x, ic.y, ic.len, iw, true);
+      else if (ic.state === 'grow') A.icicle(ctx, ic.x, ic.top, ic.len * ic.grow, iw * Math.max(0.3, ic.grow), true);
+    }
   }
 
   drawPits(ctx, x0, x1) {
@@ -1064,12 +1224,19 @@ export class Game {
         grad.addColorStop(1, '#0b0f2a');
         ctx.fillStyle = grad;
         ctx.fillRect(g.x0 - 2, ty, g.x1 - g.x0 + 4, bottom - ty);
-        ctx.fillStyle = 'rgba(220,230,255,0.25)';
-        for (let i = 0; i < 4; i++) {
-          const x = g.x0 + ((g.x1 - g.x0) * (i + 0.5)) / 4 + Math.sin(this.t * 0.8 + i) * 12;
-          ctx.beginPath();
-          ctx.ellipse(x, ty + 150 + i * 12, 40, 10, 0, 0, TAU);
-          ctx.fill();
+        // weicher Nebel tief unten (ohne harte Kanten – sieht nicht nach Trittsteinen aus)
+        for (let i = 0; i < 3; i++) {
+          const x = g.x0 + ((g.x1 - g.x0) * (i + 0.5)) / 3 + Math.sin(this.t * 0.5 + i) * 20;
+          const y = ty + 200 + i * 6;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(1, 0.25);
+          const mg = ctx.createRadialGradient(0, 0, 0, 0, 0, 110);
+          mg.addColorStop(0, 'rgba(200,215,255,0.2)');
+          mg.addColorStop(1, 'rgba(200,215,255,0)');
+          ctx.fillStyle = mg;
+          ctx.fillRect(-110, -110, 220, 220);
+          ctx.restore();
         }
       }
     }
@@ -1146,11 +1313,30 @@ export class Game {
       ]) {
         if (ex < a - 1 || ex > b + 1 || w.ground.segAt(ex - dirx * 3)) continue;
         const ey = s.eval(ex).y + style.bandH;
-        const eg = ctx.createLinearGradient(ex, 0, ex + dirx * 14, 0);
-        eg.addColorStop(0, 'rgba(40,70,120,0.28)');
+        const chasm = w.def.pit === 'chasm';
+        const ew = chasm ? 26 : 14;
+        const eg = ctx.createLinearGradient(ex, 0, ex + dirx * ew, 0);
+        eg.addColorStop(0, chasm ? 'rgba(30,40,100,0.38)' : 'rgba(40,70,120,0.28)');
         eg.addColorStop(1, 'rgba(40,70,120,0)');
         ctx.fillStyle = eg;
-        ctx.fillRect(Math.min(ex, ex + dirx * 14), ey - 4, 14, bottom - ey);
+        ctx.fillRect(Math.min(ex, ex + dirx * ew), ey - 4, ew, bottom - ey);
+        if (chasm) {
+          // Felsschichten an der Klippe und kleine Zapfen unter der Schneekante
+          ctx.strokeStyle = 'rgba(60,70,130,0.35)';
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (const [dy, len] of [
+            [30, 24],
+            [75, 18],
+            [125, 26],
+          ]) {
+            ctx.moveTo(ex, ey + dy);
+            ctx.lineTo(ex + dirx * len, ey + dy + 4);
+          }
+          ctx.stroke();
+          for (let i = 0; i < 2; i++) A.icicle(ctx, ex + dirx * (6 + 10 * i), ey - 2, 12 + 6 * i, 6);
+        }
       }
 
       if (s.type === 'ice') {
@@ -1271,6 +1457,12 @@ export class Game {
   }
 
   drawSignBubbles(ctx) {
+    const k = this.uiK || 1;
+    const safe = this.safe || { l: 0, r: 0, t: 0, b: 0 };
+    const p = this.player;
+    // Die Blase sitzt immer über Flockes Kopf (er wächst mit jedem Teil), nie darauf.
+    const tall = p ? p.y + PHYS.R - p.topY() : 48;
+    const topMin = Math.max(this.hudBottom || 70, safe.t + 12 + 60 * k) + 10;
     for (const s of this.world.signs) {
       if (s.show <= 0.01) continue;
       const text = (this.isTouch && s.touch) || s.text;
@@ -1280,20 +1472,21 @@ export class Game {
       for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
       const bw = tw + 28;
       const bh = lines.length * 22 + 18;
-      const sx = clamp(s.x - this.cam.x, bw / 2 + 8, this.W - bw / 2 - 8);
-      const sy = s.y - this.cam.y - 92 - bh;
+      const sx = clamp(s.x - this.cam.x, safe.l + (bw * k) / 2 + 8, this.W - safe.r - (bw * k) / 2 - 8);
+      const anchorY = s.y - Math.max(92, tall + 24) - (12 * k - 12);
+      const sy = Math.max(topMin, anchorY - this.cam.y - bh * k);
       const e = s.show;
       ctx.save();
       ctx.globalAlpha = e;
-      ctx.translate(sx, sy + bh / 2);
-      ctx.scale(0.85 + 0.15 * e, 0.85 + 0.15 * e);
+      ctx.translate(sx, sy + (bh * k) / 2);
+      ctx.scale(k * (0.85 + 0.15 * e), k * (0.85 + 0.15 * e));
       A.rr(ctx, -bw / 2, -bh / 2, bw, bh, 14);
       ctx.fillStyle = 'rgba(255,255,255,0.96)';
       ctx.fill();
       ctx.strokeStyle = '#7aa3d6';
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      const tx = clamp(s.x - this.cam.x - sx, -bw / 2 + 20, bw / 2 - 20);
+      const tx = clamp((s.x - this.cam.x - sx) / k, -bw / 2 + 20, bw / 2 - 20);
       ctx.fillStyle = 'rgba(255,255,255,0.96)';
       ctx.beginPath();
       ctx.moveTo(tx - 9, bh / 2 - 1);
@@ -1331,13 +1524,19 @@ export class Game {
     }
     const sx = best.x - this.cam.x;
     const sy = best.y - this.cam.y;
-    const m = 40;
-    if (sx > m && sx < this.W - m && sy > m && sy < this.H - m) return;
-    const bottomLimit = this.isTouch ? this.H - 150 : this.H - 50;
-    const ax = clamp(sx, 50, this.W - 50);
-    const ay = clamp(sy, 110, bottomLimit);
+    const k = this.uiK || 1;
+    const safe = this.safe || { l: 0, r: 0, t: 0, b: 0 };
+    // nicht unter die Knöpfe oben rechts oder das Teile-Feld oben links
+    const topLimit = Math.max(this.hudBottom || 70, safe.t + 12 + 60 * k) + 40 * k;
+    // Ist das Teil gut zu sehen (Mitte im Bild und nicht hinter der Anzeige), braucht es keinen Wegweiser.
+    const panelR = safe.l + 12 + (140 + this.world.parts.length * 46) * k;
+    const underHud = sy < topLimit - 40 * k && (sx < panelR || sx > this.W - safe.r - 130 * k);
+    if (sx > 15 && sx < this.W - 15 && sy > 15 && sy < this.H - 15 && !underHud) return;
+    const bottomLimit = this.H - safe.b - (this.isTouch ? 150 : 50) * k;
+    const ax = clamp(sx, safe.l + 50 * k, this.W - safe.r - 50 * k);
+    const ay = clamp(sy, topLimit, Math.max(topLimit, bottomLimit));
     const ang = Math.atan2(sy - ay, sx - ax);
-    const pulse = 1 + 0.08 * Math.sin(this.t * 6);
+    const pulse = k * (1 + 0.08 * Math.sin(this.t * 6));
     ctx.save();
     ctx.translate(ax, ay);
     ctx.scale(pulse, pulse);
@@ -1357,7 +1556,7 @@ export class Game {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-    A.drawPart(ctx, best.id, 0, 0, 0.75);
+    A.drawPart(ctx, best.id, 0, 0, Math.min(1, (0.75 * (SMALL_PARTS[best.id] || 1.25)) / 1.25));
     ctx.restore();
   }
 

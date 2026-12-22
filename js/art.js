@@ -817,6 +817,11 @@ function flame(ctx, x, y, w, h, col, sway) {
 
 export function campfire(ctx, x, y, t) {
   const fl = Math.sin(t * 13 + x) * 0.5 + Math.sin(t * 21 + x * 2) * 0.5;
+  // geschmolzener Schnee rund ums Feuer
+  ctx.fillStyle = 'rgba(120,170,230,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 2, 46, 6, 0, 0, TAU);
+  ctx.fill();
   glow(ctx, x, y - 22, 90, 'rgba(255,165,60,0.5)', 0.85 + fl * 0.1);
   // Steine
   ctx.fillStyle = '#7d8397';
@@ -839,6 +844,30 @@ export function campfire(ctx, x, y, t) {
   flame(ctx, x, y - 6, 30, 50 + fl * 6, '#ff6f1a', fl * 3);
   flame(ctx, x - 1, y - 7, 21, 37 + fl * 5, '#ffad1f', -fl * 2.5);
   flame(ctx, x, y - 8, 11, 22 + fl * 3, '#fff0a0', fl * 1.5);
+  // flirrende Hitze über dem Feuer
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const bx = x + (i - 1) * 11;
+    for (let yy = 58; yy <= 100; yy += 6) {
+      const px = bx + Math.sin(t * 6 + i + yy * 0.15) * 3;
+      if (yy === 58) ctx.moveTo(px, y - yy);
+      else ctx.lineTo(px, y - yy);
+    }
+  }
+  ctx.stroke();
+  // Funken steigen auf
+  for (let i = 0; i < 5; i++) {
+    const p = (t * 0.9 + i / 5 + x * 0.001) % 1;
+    ctx.globalAlpha = 1 - p;
+    ctx.fillStyle = i % 2 ? '#ffd27a' : '#ffb347';
+    circle(ctx, x + Math.sin(p * 6 + i * 1.7) * 9, y - 40 - p * 62, 1.5 + (i % 3) * 0.5);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 export function crow(ctx, x, y, dir, t, flying = false) {
@@ -906,11 +935,12 @@ export function crow(ctx, x, y, dir, t, flying = false) {
   ctx.restore();
 }
 
-export function icicle(ctx, x, y, len, w = 14) {
+/** Eiszapfen. hazard=true: der gefährliche, herunterfallende Zapfen (kräftiger, mit hellem Rand). */
+export function icicle(ctx, x, y, len, w = 14, hazard = false) {
   const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
-  g.addColorStop(0, '#effaff');
-  g.addColorStop(0.5, '#a6dbf7');
-  g.addColorStop(1, '#5fa9d8');
+  g.addColorStop(0, hazard ? '#ffffff' : '#effaff');
+  g.addColorStop(0.5, hazard ? '#9fd9fa' : '#a6dbf7');
+  g.addColorStop(1, hazard ? '#3d8fd1' : '#5fa9d8');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.moveTo(x - w / 2, y);
@@ -919,6 +949,17 @@ export function icicle(ctx, x, y, len, w = 14) {
   ctx.lineTo(x - 1.2, y + len);
   ctx.closePath();
   ctx.fill();
+  if (hazard) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    // Schneekappe oben, wo der Zapfen an der Decke hängt
+    ctx.fillStyle = '#f2f8ff';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1, w * 0.62, Math.min(4, len * 0.12), 0, 0, TAU);
+    ctx.fill();
+  }
   ctx.strokeStyle = 'rgba(255,255,255,0.8)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -1012,8 +1053,8 @@ export function trampoline(ctx, x, y, sq) {
   }
 }
 
-export function igloo(ctx, x, y, open, t) {
-  // x = Mitte der Tür, Kuppel rechts davon
+export function igloo(ctx, x, y, open, t, burst = 0) {
+  // x = Mitte der Tür, Kuppel rechts davon; burst 0..1 = Iglu leuchtet auf, wenn Flocke drin ist
   const cx = x + 62;
   const rx = 82;
   const ry = 66;
@@ -1070,7 +1111,7 @@ export function igloo(ctx, x, y, open, t) {
   ctx.strokeStyle = 'rgba(110,145,190,0.55)';
   ctx.stroke();
   // Tür
-  if (open) glow(ctx, x - 6, y - 18, 70, 'rgba(255,200,90,0.7)', 0.85 + 0.15 * Math.sin(t * 5));
+  if (open) glow(ctx, x - 6, y - 18, 70 + 50 * burst, 'rgba(255,200,90,0.7)', Math.min(1, 0.85 + 0.15 * Math.sin(t * 5) + burst));
   const dg = ctx.createLinearGradient(0, y - 36, 0, y);
   if (open) {
     dg.addColorStop(0, '#ffcf6b');
@@ -1088,9 +1129,14 @@ export function igloo(ctx, x, y, open, t) {
   ctx.lineTo(x + 12, y);
   ctx.closePath();
   ctx.fill();
-  // Fahne
+  if (burst > 0) {
+    ctx.fillStyle = `rgba(255,248,215,${(0.65 * burst).toFixed(3)})`;
+    ctx.fill();
+  }
+  // Fahne (flattert schneller, wenn Flocke angekommen ist)
   const fx = cx + 10;
   const fy = y - ry - 2;
+  if (burst > 0) t *= 2;
   ctx.strokeStyle = '#6b4a32';
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -1112,18 +1158,24 @@ export function igloo(ctx, x, y, open, t) {
   ctx.fill();
 }
 
+/** Seile der Holzbretter – reichen bis aus dem Bild und werden vor allen Brettern gezeichnet. */
+export function platformRopes(ctx, p) {
+  if (p.kind !== 'wood') return;
+  const { x, y, w } = p;
+  ctx.strokeStyle = 'rgba(90,70,50,0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 8, y);
+  ctx.lineTo(x + 5, y - 1400);
+  ctx.moveTo(x + w - 8, y);
+  ctx.lineTo(x + w - 5, y - 1400);
+  ctx.stroke();
+}
+
 export function platformArt(ctx, p, t) {
   const { x, y, w, kind } = p;
   switch (kind) {
     case 'wood': {
-      ctx.strokeStyle = 'rgba(90,70,50,0.6)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x + 8, y);
-      ctx.lineTo(x + 2, y - 260);
-      ctx.moveTo(x + w - 8, y);
-      ctx.lineTo(x + w - 2, y - 260);
-      ctx.stroke();
       ctx.fillStyle = '#a06c3e';
       rr(ctx, x, y, w, 14, 4);
       ctx.fill();

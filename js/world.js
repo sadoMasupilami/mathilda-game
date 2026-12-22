@@ -173,10 +173,19 @@ export class World {
       vy: 0,
       bump: 0,
     }));
-    this.icicles = (def.icicles || []).map((x) => ({
-      x,
-      top: this.ceiling ? this.ceiling.eval(Math.min(Math.max(x, this.ceiling.x0), this.ceiling.x1)).y - 6 : 0,
-      len: 48,
+    // Eiszapfen: Zahl (x) oder { x, demoAt }. Der erste Zapfen eines Levels fällt einmal
+    // zur Vorführung herunter, sobald Flocke an demoAt vorbeirollt (Standard: 420 px davor).
+    const icDefs = (def.icicles || []).map((v) => (typeof v === 'number' ? { x: v } : v));
+    const firstIc = icDefs.length ? Math.min(...icDefs.map((d) => d.x)) : null;
+    this.icicles = icDefs.map((d) => ({
+      x: d.x,
+      top: this.ceiling ? this.ceiling.eval(Math.min(Math.max(d.x, this.ceiling.x0), this.ceiling.x1)).y - 6 : 0,
+      len: 56,
+      w: 18,
+      demoAt: 'demoAt' in d ? d.demoAt : d.x === firstIc ? d.x - 420 : null,
+      demoDone: false,
+      demo: false,
+      crumbT: 0,
       state: 'hang',
       timer: 0,
       y: 0,

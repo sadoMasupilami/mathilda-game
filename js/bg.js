@@ -17,9 +17,10 @@ export const THEMES = {
     ground: 'snow',
   },
   forest: {
-    sky: [[0, '#8db7e0'], [0.6, '#d3e5f6'], [1, '#f2f7fd']],
-    sun: { x: 0.22, y: 0.14, r: 26, c: '#fff8e4', g: 'rgba(255,240,200,0.6)' },
-    clouds: 'rgba(255,255,255,0.75)',
+    // später Nachmittag: warmes Licht zwischen den Tannen
+    sky: [[0, '#7fa6dc'], [0.5, '#d9c9e6'], [0.8, '#f8d9c0'], [1, '#ffe6cf']],
+    sun: { x: 0.85, y: 0.3, r: 34, c: '#fff1c9', g: 'rgba(255,190,120,0.55)' },
+    clouds: 'rgba(255,240,235,0.85)',
     layers: [
       { kind: 'mountains', f: 0.05, base: 410, h: [130, 220], gap: [220, 380], color: '#b1c8e2', cap: '#f4f8ff' },
       { kind: 'hills', f: 0.2, base: 395, amp: 30, color: '#c9dbee', trees: { gap: [16, 40], h: [60, 110], color: '#9cb6cd', snow: false } },
@@ -60,8 +61,9 @@ export const THEMES = {
     moon: { x: 0.82, y: 0.14, r: 24 },
     layers: [
       { kind: 'mountains', f: 0.04, base: 470, h: [180, 300], gap: [240, 420], color: '#2c3a72', cap: '#c9d4f2' },
-      { kind: 'village', f: 0.1, base: 470 },
       { kind: 'mountains', f: 0.16, base: 490, h: [110, 200], gap: [180, 320], color: '#3b4a86', cap: '#dfe6fb' },
+      // Dorf mit leuchtenden Fenstern am Horizont (muss vor den Bergen liegen, sonst ist es verdeckt)
+      { kind: 'village', f: 0.12, base: 320 },
       { kind: 'hills', f: 0.35, base: 470, amp: 26, color: '#56619e', trees: { gap: [60, 180], h: [40, 70], color: '#28345e', snow: true } },
     ],
     particles: 'snow-light',
@@ -303,16 +305,19 @@ export function drawBackground(ctx, bg, cam, W, H, t) {
       x -= 200;
       const y = c.y - cam.y * 0.03;
       const s = c.s;
+      // ein Pfad, einmal gefüllt: keine helleren Ringe/Kanten, wo sich Teile überlappen
+      ctx.beginPath();
       for (const [dx, dy, r] of [
         [-40, 6, 22],
         [-12, -8, 30],
         [22, -2, 26],
         [48, 8, 18],
       ]) {
-        circle(ctx, x + dx * s, y + dy * s, r * s);
-        ctx.fill();
+        ctx.moveTo(x + dx * s + r * s, y + dy * s);
+        ctx.arc(x + dx * s, y + dy * s, r * s, 0, TAU);
       }
-      ctx.fillRect(x - 40 * s, y + 4 * s, 88 * s, 22 * s);
+      ctx.rect(x - 40 * s, y + 4 * s, 88 * s, 22 * s);
+      ctx.fill();
     }
   }
   if (th.shafts) {
