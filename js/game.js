@@ -189,7 +189,7 @@ export class Game {
     this.updateSnow(dt, this.cam.x - camX0);
     this.updateParticles(dt);
     for (const s of this.world.signs) {
-      const near = Math.abs(p.x - s.x) < 150 && p.state === 'play';
+      const near = Math.abs(p.x - s.x) < (s.range || 150) && p.state === 'play';
       s.show = clamp(s.show + (near ? dt * 5 : -dt * 4), 0, 1);
     }
     if (this.banner) {
@@ -248,10 +248,22 @@ export class Game {
     const R = PHYS.R;
     const def = w.def;
 
+    // Fällt Flocke unrettbar in eine Grube? Dann pfeift es (einmal pro Sturz).
+    if (!w.fallWhistle && !p.onGround && p.vy > 0 && this.fallingIntoPit(p)) {
+      w.fallWhistle = true;
+      this.sound.sfx('whistle');
+    }
     if (p.y > def.waterY + (def.pit === 'water' ? 6 : 70)) {
       this.kill('sink');
       return;
     }
+    // Kopf an die Höhlendecke gestoßen
+    if (p.bonk) {
+      p.bonk = false;
+      this.sound.sfx('bump');
+      this.puffs(p.x, p.topY(), 6, 80, '#c9d6f0');
+    }
+    this.updateJumpHint();
     const circles = p.circles();
 
     for (const f of w.flakes) {
@@ -264,6 +276,25 @@ export class Game {
     }
     for (const pt of w.parts) {
       if (!pt.got && hitCircles(circles, pt.x, pt.y, 24)) this.collectPart(pt);
+    }
+    // Teil übersehen? Freundlich erinnern (einmal pro Teil), der Pfeil zeigt zurück.
+    for (const pt of w.parts) {
+      if (!pt.got && !pt.nudged && p.x > pt.x + 300) {
+        pt.nudged = true;
+        this.showBanner(`Huch, ${PART_NAMES[pt.id]} vergessen! Roll zurück ←`, 3.2, pt.id);
+        this.sound.sfx('pop');
+      }
+    }
+    // Geheime goldene Schneeflocke
+    const gd = w.gold;
+    if (gd && !gd.got && hitCircles(circles, gd.x, gd.y, 16)) {
+      gd.got = true;
+      p.happy = 1.4;
+      this.sound.sfx('gold');
+      this.sparkle(gd.x, gd.y, 30, '#ffd24a');
+      this.sparkle(gd.x, gd.y, 12, '#ffffff');
+      this.showBanner('Goldene Schneeflocke!', 2.8);
+      this.addShake?.(3);
     }
     for (const c of w.checkpoints) {
       if (!c.lit && p.x > c.x - 10) {
@@ -305,7 +336,18 @@ export class Game {
       } else if (p.inv <= 0 && hitCircles(circles, cx, cy, 15)) {
         const d = Math.sign(p.x - cx) || -1;
         p.knock(d);
+        // Nie in eine Grube oder ins Feuer schubsen – dann nur hochhüpfen
+        if (this.knockUnsafe(p.x, d)) p.vx = d * 110;
         c.dir = -d;
+        // Nach dem dritten Zusammenstoß hat die Krähe genug und fliegt weg
+        c.bumps = (c.bumps || 0) + 1;
+        if (c.bumps >= 3) {
+          c.state = 'fly';
+          c.vx = -d * 160;
+          c.vy = -260;
+          c.dir = -d;
+          this.floatText('Krah!', cx, cy - 40);
+        }
         this.sound.sfx('bump');
         this.puffs(p.x, p.y, 8, 120);
       }
@@ -380,6 +422,8 @@ export class Game {
     p.onGround = false;
     p.support = null;
     this.deaths++;
+    if (this.world.jumpHint) this.world.jumpHint.jumped = false;
+    this.setJumpHint(false);
     if (type === 'sink') {
       if (def.pit === 'water') {
         this.splash(p.x, def.waterY);
@@ -408,10 +452,50 @@ export class Game {
     if (p.stateT > 1.05) {
       this.placePlayer(this.respawnX);
       p.inv = 1.4;
+      p.freeze = PHYS.FREEZE; // gehaltene Taste rollt nicht sofort wieder los
       p.alpha = 1;
       p.wobV -= 200;
+      this.world.fallWhistle = false;
+      this.sound.sfx('respawn');
       this.sparkle(p.x, p.y - 30, 16, '#ffffff');
     }
+  }
+
+  /** Ist Flocke über einer Grube schon unter die Kante gefallen (und keine Plattform darunter)? */
+  fallingIntoPit(p) {
+    const w = this.world;
+    const g = w.gaps.find((q) => p.x > q.x0 && p.x < q.x1);
+    if (!g || p.y < Math.max(g.y0, g.y1) + 6) return false;
+    const R = PHYS.R;
+    return !w.platforms.some((pl) => p.x > pl.x - R * 0.5 && p.x < pl.x + pl.w + R * 0.5 && pl.y > p.y);
+  }
+
+  /** Würde ein Krähen-Schubser Flocke in eine Grube oder ins Feuer werfen? */
+  knockUnsafe(x, d) {
+    const w = this.world;
+    for (let k = 40; k <= 240; k += 40) if (w.ground.heightAt(x + d * k) === null) return true;
+    return w.fires.some((f) => (f.x - x) * d > 0 && (f.x - x) * d < 280);
+  }
+
+  /** Sprung-Tutorial: Sprungknopf pulsiert, bis Flocke vor der ersten Grube springt. */
+  updateJumpHint() {
+    const p = this.player;
+    const w = this.world;
+    const zone = w.def.jumpHint;
+    if (!zone) {
+      this.setJumpHint(false);
+      return;
+    }
+    const h = w.jumpHint || (w.jumpHint = { jumped: false, done: false });
+    if (p.jumpT < 0.1) h.jumped = true;
+    if (p.x > zone.to) h.done = true;
+    this.setJumpHint(!h.done && !h.jumped && p.x > zone.from && p.state === 'play');
+  }
+
+  setJumpHint(on) {
+    if (this.jumpHintOn === on) return;
+    this.jumpHintOn = on;
+    if (typeof document !== 'undefined') document.body.classList.toggle('hint-jump', on);
   }
 
   beginExit() {
@@ -461,14 +545,25 @@ export class Game {
         stars,
         time: this.levelT,
         parts: [...this.player.parts],
+        gold: !!(this.world.gold && this.world.gold.got),
       });
     }
   }
 
   updateCrows(dt) {
     const w = this.world;
+    const p = this.player;
     for (const c of w.crows) {
       c.t += dt;
+      // Krähe in Sicht: einmal laut krächzen, damit Kinder sie bemerken
+      if (c.state === 'walk' && p && p.state === 'play') {
+        const d = Math.abs(c.x - p.x);
+        if (!c.cawed && d < 330) {
+          c.cawed = true;
+          this.sound.sfx('caw');
+          this.floatText('Krah!', c.x, c.y - 70);
+        } else if (c.cawed && d > 650) c.cawed = false;
+      }
       if (c.state === 'walk') {
         c.x += c.dir * 36 * dt;
         if (c.x > c.x2) {
@@ -760,6 +855,7 @@ export class Game {
       if (f.got || f.x < x0 - 30 || f.x > x1 + 30) continue;
       A.drawFlake(ctx, f.x, f.y + Math.sin(t * 2.2 + f.phase) * 3, 9, t * 0.7 + f.phase);
     }
+    if (w.gold && !w.gold.got) this.drawGold(ctx, w.gold, t, x0, x1);
     for (const pt of w.parts) {
       if (pt.got || pt.x < x0 - 80 || pt.x > x1 + 80) continue;
       this.drawPartPickup(ctx, pt, t);
@@ -860,6 +956,19 @@ export class Game {
     ctx.save();
     ctx.globalAlpha = Math.sin(sp * Math.PI);
     this.star(ctx, pt.x + 20, y - 22, 6, '#ffffff');
+    ctx.restore();
+  }
+
+  /** Geheime goldene Schneeflocke: größer, golden, mit Leuchten und Glitzern. */
+  drawGold(ctx, gd, t, x0, x1) {
+    if (gd.x < x0 - 60 || gd.x > x1 + 60) return;
+    const y = gd.y + Math.sin(t * 2) * 4;
+    A.glow(ctx, gd.x, y, 48, 'rgba(255,215,80,0.6)', 0.75 + 0.25 * Math.sin(t * 3.3));
+    A.drawFlake(ctx, gd.x, y, 13, t * 0.9, true);
+    const sp = (t * 1.1) % 1;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(sp * Math.PI);
+    this.star(ctx, gd.x + 15, y - 15, 5, '#fffbe0');
     ctx.restore();
   }
 

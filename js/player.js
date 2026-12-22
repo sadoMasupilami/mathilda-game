@@ -12,7 +12,7 @@ export const PHYS = {
   BRAKE: 1900,
   BRAKE_ICE: 420,
   FRIC: 420,
-  FRIC_ICE: 45,
+  FRIC_ICE: 180, // Loslassen auf Eis: rutscht doppelt so weit wie auf Schnee, bleibt aber stehen
   AIR_ACC: 950,
   AIR_DRAG: 380,
   SLOPE_G: 0.75,
@@ -21,6 +21,8 @@ export const PHYS = {
   STOMP_V: 640,
   COYOTE: 0.12,
   BUFFER: 0.15,
+  MIN_JUMP: 0.15, // kurzes Antippen springt trotzdem brauchbar weit
+  FREEZE: 0.45, // nach dem Wiedererscheinen kurz stillhalten
 };
 
 export class Player {
@@ -41,6 +43,9 @@ export class Player {
     this.surface = 'snow';
     this.coyote = 0;
     this.jumpBuf = 0;
+    this.jumpT = 1;
+    this.freeze = 0;
+    this.bonk = false;
     this.springing = false;
     this.springLaunch = false;
     this.inv = 0;
@@ -114,6 +119,12 @@ export class Player {
       this.stun -= dt;
       dir = 0;
     }
+    if (this.freeze > 0) {
+      // Nach dem Wiedererscheinen: gehaltene Tasten zählen kurz nicht
+      this.freeze -= dt;
+      dir = 0;
+      this.jumpBuf = 0;
+    }
     if (dir) this.facing = dir;
 
     // Auf einer beweglichen Plattform mitfahren
@@ -170,7 +181,8 @@ export class Player {
         this.springing = false;
         this.springLaunch = false;
       }
-      if (this.vy < 0 && !inp.jumpHeld && !this.springing) g *= 2.3; // kurzer Hüpfer
+      this.jumpT += dt;
+      if (this.vy < 0 && !inp.jumpHeld && !this.springing && this.jumpT > P.MIN_JUMP) g *= 2.3; // kurzer Hüpfer
       this.vy = Math.min(this.vy + g * dt, 1150);
     }
 
@@ -181,6 +193,7 @@ export class Player {
       this.support = null;
       this.coyote = 0;
       this.jumpBuf = 0;
+      this.jumpT = 0;
       this.springing = false;
       this.wobV -= 140;
       this.events.push({ type: 'jump' });
@@ -258,7 +271,8 @@ export class Player {
         for (const p of w.platforms) {
           if (this.x < p.x - R * 0.5 || this.x > p.x + p.w + R * 0.5) continue;
           const top = p.y - R;
-          if (py <= p.py - R + 2 && this.y >= top) {
+          // großzügig: knapp unter der Kante (bis 12 px) zählt noch als Landung
+          if (py <= p.py - R + 12 && this.y >= top) {
             this.land(p, top, 0);
             break;
           }
@@ -266,6 +280,18 @@ export class Player {
       }
       if (!this.onGround && sup && this.y >= sup.y && this.y - sup.y < 26 + Math.abs(this.vy) * dt) {
         this.land('ground', sup.y, sup.dy);
+      }
+    }
+
+    // 4) Höhlendecke: Kopf stößt an
+    if (w.ceiling && this.vy < 0) {
+      const c = w.ceiling;
+      const cy = c.eval(clamp(this.x, c.x0, c.x1)).y + 6;
+      const top = this.topY();
+      if (top < cy) {
+        this.y += cy - top;
+        this.vy = 0;
+        this.bonk = true;
       }
     }
   }

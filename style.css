@@ -651,3 +651,28 @@ body:not(.touch) #touch {
     flex-direction: column;
   }
 }
+
+/* === levels === */
+/* Sprung-Tutorial in Level 1: der Sprungknopf pulsiert sanft (Klasse kommt aus game.js) */
+body.hint-jump #touch [data-btn='jump'] {
+  animation: flocke-hint-jump 0.9s ease-in-out infinite;
+}
+
+@keyframes flocke-hint-jump {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 8px rgba(255, 201, 40, 0.55), 0 0 26px 8px rgba(255, 201, 40, 0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.hint-jump #touch [data-btn='jump'] {
+    animation: none;
+    box-shadow: 0 0 0 6px rgba(255, 201, 40, 0.7), 0 0 20px 6px rgba(255, 201, 40, 0.6);
+  }
+}
+/* === /levels === */

@@ -504,16 +504,17 @@ export function flakePath(ctx, x, y, r, rot) {
   }
 }
 
-export function drawFlake(ctx, x, y, r, rot) {
-  ctx.fillStyle = 'rgba(190,230,255,0.45)';
+/** gold = true zeichnet die geheime goldene Schneeflocke. */
+export function drawFlake(ctx, x, y, r, rot, gold = false) {
+  ctx.fillStyle = gold ? 'rgba(255,214,90,0.55)' : 'rgba(190,230,255,0.45)';
   circle(ctx, x, y, r * 1.05);
   ctx.fill();
   flakePath(ctx, x, y, r, rot);
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#4b9be0';
+  ctx.strokeStyle = gold ? '#d18700' : '#4b9be0';
   ctx.lineWidth = r * 0.34;
   ctx.stroke();
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = gold ? '#fff4b8' : '#ffffff';
   ctx.lineWidth = r * 0.14;
   ctx.stroke();
 }

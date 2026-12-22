@@ -184,6 +184,8 @@ export class World {
       grow: 1,
     }));
     this.exit = { x: def.exit, y: gy(def.exit) };
+    // Geheime goldene Schneeflocke (zählt nicht zu den normalen Flocken)
+    this.gold = def.gold ? { x: def.gold.x, y: def.gold.y, got: false } : null;
 
     const avoid = [
       ...this.fires.map((f) => [f.x, 80]),
