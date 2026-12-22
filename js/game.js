@@ -1,0 +1,1350 @@
+// Das eigentliche Spiel: Spielschleife, Regeln, Kamera und Zeichnen.
+import { World } from './world.js';
+import { Player, PHYS } from './player.js';
+import { LEVELS, PART_NAMES } from './levels.js';
+import * as A from './art.js';
+import { buildBackground, drawBackground } from './bg.js';
+import { clamp, TAU, dist2 } from './util.js';
+
+const STEP = 1 / 120;
+const FONT = 'ui-rounded, "SF Pro Rounded", "Nunito", "Trebuchet MS", "Segoe UI", sans-serif';
+
+const GROUND_STYLES = {
+  snow: { body: ['#d6e5f6', '#a9c3e1'], band: '#fbfdff', bandH: 16, edge: 'rgba(150,180,215,0.7)', top: '#ffffff', dot: 'rgba(255,255,255,0.55)' },
+  ice: { body: ['#a3d6f2', '#4b8fc4'], band: '#e4f7ff', bandH: 10, edge: 'rgba(70,140,200,0.65)', top: '#ffffff', dot: 'rgba(255,255,255,0.35)' },
+  rock: { body: ['#4e5588', '#2a2f57'], band: '#e3eafb', bandH: 12, edge: 'rgba(30,40,80,0.7)', top: '#ffffff', dot: 'rgba(255,255,255,0.09)' },
+  night: { body: ['#a7b2e0', '#5d6aa6'], band: '#eef1ff', bandH: 16, edge: 'rgba(90,105,170,0.7)', top: '#ffffff', dot: 'rgba(255,255,255,0.3)' },
+};
+
+const hitCircles = (circles, x, y, r) => {
+  for (const c of circles) if (dist2(c.x, c.y, x, y) < (c.r + r) * (c.r + r)) return true;
+  return false;
+};
+
+const hash = (n) => {
+  const s = Math.sin(n * 127.1) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+export class Game {
+  constructor(canvas, input, sound, ui) {
+    this.cv = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.input = input;
+    this.sound = sound;
+    this.ui = ui;
+    this.state = 'menu';
+    this.t = 0;
+    this.acc = 0;
+    this.particles = [];
+    this.snow = [];
+    this.cam = { x: 0, y: 0 };
+    this.isTouch = false;
+    this.fade = 0;
+    this.resize();
+    this.setMenuScene(0);
+  }
+
+  // ---------------------------------------------------------------------
+  // Größe & Szenen
+  // ---------------------------------------------------------------------
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.cv.width = Math.round(w * dpr);
+    this.cv.height = Math.round(h * dpr);
+    const minW = w < h ? 520 : 760;
+    let scale = h / 540;
+    if (w / scale < minW) scale = w / minW;
+    this.scale = scale;
+    this.dpr = dpr;
+    this.W = w / scale;
+    this.H = h / scale;
+    A.setSpriteScale(scale * dpr);
+    this.initSnow();
+  }
+
+  setMenuScene(idx) {
+    const def = LEVELS[idx];
+    this.world = new World(def);
+    this.bg = buildBackground(def.theme, def.length, def.id * 101);
+    this.player = null;
+    this.state = 'menu';
+    this.cam.y = this.camLimits().max;
+    this.menuX = 200;
+    this.particles = [];
+    this.initSnow();
+  }
+
+  initSnow() {
+    const kind = this.bg ? this.bg.th.particles : 'snow';
+    const n = kind === 'snow' ? 110 : kind === 'sparkle' ? 50 : 70;
+    this.snow = [];
+    for (let i = 0; i < n; i++) {
+      this.snow.push({
+        x: Math.random() * (this.W || 1000),
+        y: Math.random() * (this.H || 540),
+        z: 0.3 + Math.random() * 0.9,
+        p: Math.random() * TAU,
+      });
+    }
+  }
+
+  startLevel(idx) {
+    const def = LEVELS[idx];
+    this.levelIdx = idx;
+    this.world = new World(def);
+    this.bg = buildBackground(def.theme, def.length, def.id * 101);
+    const parts = [];
+    for (let i = 0; i < idx; i++) parts.push(...LEVELS[i].parts.map((p) => p.id));
+    this.player = new Player(parts);
+    this.respawnX = def.start;
+    this.placePlayer(def.start);
+    this.flakesGot = 0;
+    this.flakesTotal = this.world.flakes.length;
+    this.particles = [];
+    this.banner = null;
+    this.msgCooldown = 0;
+    this.puffT = 0;
+    this.levelT = 0;
+    this.deaths = 0;
+    this.exitT = 0;
+    this.acc = 0;
+    this.state = 'play';
+    this.fade = 1;
+    this.fadeDir = -1;
+    this.input.clear();
+    this.updateCamera(0, true);
+    this.initSnow();
+    this.showBanner(`Level ${def.id}: ${def.name}`, 2.8);
+  }
+
+  placePlayer(x) {
+    const p = this.player;
+    p.reset(x, 0);
+    const t = p.groundTarget(this.world.ground);
+    p.y = t ? t.y : 300;
+    p.onGround = !!t;
+    p.support = t ? 'ground' : null;
+  }
+
+  pause() {
+    if (this.state === 'play') {
+      this.state = 'paused';
+      this.input.clear();
+      return true;
+    }
+    return false;
+  }
+
+  resume() {
+    if (this.state === 'paused') {
+      this.state = 'play';
+      this.acc = 0;
+      this.input.clear();
+    }
+  }
+
+  allParts() {
+    return this.world.parts.every((p) => p.got);
+  }
+
+  showBanner(text, dur = 2.4, icon = null) {
+    this.banner = { text, t: 0, dur, icon };
+  }
+
+  // ---------------------------------------------------------------------
+  // Update
+  // ---------------------------------------------------------------------
+  update(dt) {
+    dt = Math.min(dt, 0.1);
+    this.t += dt;
+    if (this.state === 'menu') {
+      this.menuX += dt * 45;
+      const span = Math.max(1, this.world.length - this.W - 200);
+      const m = this.menuX % (span * 2);
+      this.cam.x = 100 + (m < span ? m : span * 2 - m);
+      this.cam.y = this.camLimits().max;
+      this.updateSnow(dt, 0);
+      return;
+    }
+    if (this.state === 'paused' || this.state === 'complete') {
+      this.updateSnow(dt, 0);
+      return;
+    }
+    this.acc += dt;
+    let steps = 0;
+    while (this.acc >= STEP && steps < 10) {
+      this.fixed(STEP);
+      this.acc -= STEP;
+      steps++;
+    }
+    if (steps >= 10) this.acc = 0;
+
+    const p = this.player;
+    p.animate(dt);
+    const camX0 = this.cam.x;
+    this.updateCamera(dt);
+    this.updateSnow(dt, this.cam.x - camX0);
+    this.updateParticles(dt);
+    for (const s of this.world.signs) {
+      const near = Math.abs(p.x - s.x) < 150 && p.state === 'play';
+      s.show = clamp(s.show + (near ? dt * 5 : -dt * 4), 0, 1);
+    }
+    if (this.banner) {
+      this.banner.t += dt;
+      if (this.banner.t > this.banner.dur) this.banner = null;
+    }
+    this.msgCooldown -= dt;
+    if (this.fadeDir) {
+      this.fade = clamp(this.fade + this.fadeDir * dt * 2.2, 0, 1);
+      if (this.fade === 0 && this.fadeDir < 0) this.fadeDir = 0;
+    }
+  }
+
+  fixed(dt) {
+    const w = this.world;
+    const p = this.player;
+    this.levelT += dt;
+    w.time += dt;
+    w.updatePlatforms(w.time);
+    const inp = {
+      left: this.input.left,
+      right: this.input.right,
+      jumpHeld: this.input.jumpHeld,
+      jump: this.input.takeJump(),
+    };
+    p.step(dt, inp, w);
+    this.handleEvents();
+    if (this.state === 'exiting') this.updateExit(dt);
+    else if (p.state === 'play') this.interact(dt);
+    else this.updateDeath(dt);
+    this.updateCrows(dt);
+    this.updateIcicles(dt);
+    for (const s of w.springs) s.sq = Math.max(0, s.sq - dt * 4);
+    for (const pt of w.parts) if (pt.fly) pt.fly += dt;
+  }
+
+  handleEvents() {
+    const p = this.player;
+    for (const e of p.events) {
+      if (e.type === 'jump') {
+        this.sound.sfx('jump');
+        this.puffs(p.x, p.y + PHYS.R - 2, 5, 60);
+      } else if (e.type === 'land') {
+        if (e.impact > 420) {
+          this.sound.sfx('land');
+          this.puffs(p.x, p.y + PHYS.R - 2, 8, 90);
+        }
+      }
+    }
+    p.events.length = 0;
+  }
+
+  interact(dt) {
+    const p = this.player;
+    const w = this.world;
+    const R = PHYS.R;
+    const def = w.def;
+
+    if (p.y > def.waterY + (def.pit === 'water' ? 6 : 70)) {
+      this.kill('sink');
+      return;
+    }
+    const circles = p.circles();
+
+    for (const f of w.flakes) {
+      if (!f.got && hitCircles(circles, f.x, f.y, 14)) {
+        f.got = true;
+        this.flakesGot++;
+        this.sound.sfx('flake');
+        this.sparkle(f.x, f.y, 7, '#bfe6ff');
+      }
+    }
+    for (const pt of w.parts) {
+      if (!pt.got && hitCircles(circles, pt.x, pt.y, 24)) this.collectPart(pt);
+    }
+    for (const c of w.checkpoints) {
+      if (!c.lit && p.x > c.x - 10) {
+        c.lit = true;
+        this.respawnX = c.x + 30;
+        this.sound.sfx('checkpoint');
+        this.sparkle(c.x + 15, c.y - 60, 14, '#ffe08a');
+      }
+    }
+    for (const s of w.springs) {
+      const bottom = p.y + R;
+      if (Math.abs(p.x - s.x) < 25 && (p.onGround || p.vy >= -20) && bottom >= s.y - 24 && bottom <= s.y + 8) {
+        p.bounce(PHYS.SPRING_V, true);
+        s.sq = 1;
+        this.sound.sfx('spring');
+        this.sparkle(s.x, s.y - 20, 8, '#ffffff');
+      }
+    }
+    for (const fi of w.fires) {
+      if (hitCircles(circles, fi.x, fi.y - 18, 17)) {
+        this.kill('melt', 'fire');
+        return;
+      }
+    }
+    for (const c of w.crows) {
+      if (c.state !== 'walk') continue;
+      const cx = c.x;
+      const cy = c.y - 20;
+      const ball = circles[0];
+      if (p.vy > 40 && p.y < cy - 4 && dist2(ball.x, ball.y, cx, cy) < (R + 17) * (R + 17)) {
+        c.state = 'fly';
+        c.vx = (p.x < cx ? 1 : -1) * 160;
+        c.vy = -260;
+        c.dir = Math.sign(c.vx);
+        p.bounce(PHYS.STOMP_V);
+        this.sound.sfx('stomp');
+        this.puffs(cx, cy, 10, 120, '#3a3e4f');
+        this.floatText('Krah!', cx, cy - 40);
+      } else if (p.inv <= 0 && hitCircles(circles, cx, cy, 15)) {
+        const d = Math.sign(p.x - cx) || -1;
+        p.knock(d);
+        c.dir = -d;
+        this.sound.sfx('bump');
+        this.puffs(p.x, p.y, 8, 120);
+      }
+    }
+    for (const ic of w.icicles) {
+      if (ic.state !== 'fall') continue;
+      if (hitCircles(circles, ic.x, ic.y + ic.len - 8, 8)) {
+        ic.state = 'broken';
+        ic.timer = 2.5;
+        this.shards(ic.x, ic.y + ic.len);
+        this.kill('melt', 'icicle');
+        return;
+      }
+    }
+    // Ziel
+    const ex = w.exit;
+    if (p.x > ex.x - 18) {
+      if (this.allParts()) {
+        this.beginExit();
+      } else {
+        p.x = ex.x - 18;
+        if (p.vx > 0) p.vx = -60;
+        if (this.msgCooldown <= 0) {
+          const miss = w.parts.filter((q) => !q.got).map((q) => PART_NAMES[q.id]);
+          this.showBanner(`Es fehlt noch: ${miss.join(' und ')}`, 2.8);
+          this.sound.sfx('deny');
+          this.msgCooldown = 3;
+        }
+      }
+    }
+    // Schnee-Wölkchen beim Rollen
+    this.puffT -= dt;
+    if (p.onGround && Math.abs(p.vx) > 170 && this.puffT <= 0) {
+      this.puffT = 0.05;
+      const col = p.surface === 'ice' ? '#e8f8ff' : '#ffffff';
+      this.particles.push({
+        x: p.x - Math.sign(p.vx) * 12,
+        y: p.y + R - 3,
+        vx: -p.vx * 0.15 + (Math.random() - 0.5) * 30,
+        vy: -40 - Math.random() * 50,
+        g: 200,
+        life: 0.45,
+        max: 0.45,
+        size: 3 + Math.random() * 3,
+        color: col,
+        kind: 'dot',
+      });
+    }
+  }
+
+  collectPart(pt) {
+    const p = this.player;
+    pt.got = true;
+    p.parts.add(pt.id);
+    p.happy = 1.6;
+    p.wobV -= 160;
+    this.sound.sfx('part');
+    this.sparkle(pt.x, pt.y, 26, '#fff3a8');
+    this.sparkle(pt.x, pt.y, 14, '#bfe6ff');
+    const left = this.world.parts.filter((q) => !q.got).length;
+    const extra = left === 0 ? ' Jetzt ab ins Iglu!' : '';
+    this.showBanner(`${PART_NAMES[pt.id]} gefunden!${extra}`, 3, pt.id);
+  }
+
+  kill(type, cause = '') {
+    const p = this.player;
+    const def = this.world.def;
+    p.state = type;
+    p.stateT = 0;
+    p.vx = 0;
+    p.vy = 0;
+    p.onGround = false;
+    p.support = null;
+    this.deaths++;
+    if (type === 'sink') {
+      if (def.pit === 'water') {
+        this.splash(p.x, def.waterY);
+        this.sound.sfx('splash');
+        this.floatText('Platsch!', p.x, def.waterY - 60);
+      } else {
+        this.sound.sfx('deny');
+        this.floatText('Huiii …', p.x, p.y - 160);
+      }
+    } else {
+      this.sound.sfx(cause === 'icicle' ? 'crack' : 'sizzle');
+      this.steam(p.x, p.y);
+      this.floatText(cause === 'icicle' ? 'Bonk! Aua!' : 'Autsch, zu heiß!', p.x, p.y - 110);
+    }
+  }
+
+  updateDeath(dt) {
+    const p = this.player;
+    p.stateT += dt;
+    if (p.state === 'sink') {
+      p.y += 70 * dt;
+      p.alpha = Math.max(0, 1 - p.stateT * 2);
+    } else if (p.state === 'melt' && Math.random() < 0.3) {
+      this.steam(p.x, p.y, 1);
+    }
+    if (p.stateT > 1.05) {
+      this.placePlayer(this.respawnX);
+      p.inv = 1.4;
+      p.alpha = 1;
+      p.wobV -= 200;
+      this.sparkle(p.x, p.y - 30, 16, '#ffffff');
+    }
+  }
+
+  beginExit() {
+    const p = this.player;
+    this.state = 'exiting';
+    p.state = 'exit';
+    p.happy = 5;
+    this.exitT = 0;
+    this.banner = null;
+    this.sound.sfx('win');
+    const ex = this.world.exit;
+    for (let i = 0; i < 60; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.8;
+      const sp = 200 + Math.random() * 300;
+      this.particles.push({
+        x: ex.x + 40,
+        y: ex.y - 70,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        g: 380,
+        life: 1.8,
+        max: 1.8,
+        size: 4 + Math.random() * 3,
+        color: ['#ff6b6b', '#ffd93b', '#6bd88a', '#5ab0ff', '#c58bff'][i % 5],
+        kind: 'confetti',
+        rot: Math.random() * TAU,
+      });
+    }
+  }
+
+  updateExit(dt) {
+    const p = this.player;
+    const ex = this.world.exit;
+    this.exitT += dt;
+    p.vx = 120;
+    p.x = Math.min(p.x + 90 * dt, ex.x + 10);
+    p.roll += (90 * dt) / PHYS.R;
+    if (this.exitT > 0.5) p.alpha = Math.max(0, 1 - (this.exitT - 0.5) * 2.5);
+    if (this.exitT > 1.7 && this.state === 'exiting') {
+      this.state = 'complete';
+      const ratio = this.flakesTotal ? this.flakesGot / this.flakesTotal : 1;
+      const stars = 1 + (ratio >= 0.5 ? 1 : 0) + (ratio >= 0.9 ? 1 : 0);
+      this.ui.levelComplete({
+        level: this.levelIdx,
+        flakes: this.flakesGot,
+        total: this.flakesTotal,
+        stars,
+        time: this.levelT,
+        parts: [...this.player.parts],
+      });
+    }
+  }
+
+  updateCrows(dt) {
+    const w = this.world;
+    for (const c of w.crows) {
+      c.t += dt;
+      if (c.state === 'walk') {
+        c.x += c.dir * 36 * dt;
+        if (c.x > c.x2) {
+          c.x = c.x2;
+          c.dir = -1;
+        }
+        if (c.x < c.x1) {
+          c.x = c.x1;
+          c.dir = 1;
+        }
+        c.y = w.ground.heightAt(c.x) ?? c.y;
+      } else if (c.state === 'fly') {
+        c.vy -= 120 * dt;
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        if (c.y < this.cam.y - 300) c.state = 'gone';
+      }
+    }
+  }
+
+  updateIcicles(dt) {
+    const w = this.world;
+    const p = this.player;
+    for (const ic of w.icicles) {
+      switch (ic.state) {
+        case 'hang':
+          if (p.state === 'play' && Math.abs(p.x - ic.x) < 105) {
+            ic.state = 'shake';
+            ic.timer = 0.35;
+            this.sound.sfx('shake');
+          }
+          break;
+        case 'shake':
+          ic.timer -= dt;
+          if (ic.timer <= 0) {
+            ic.state = 'fall';
+            ic.y = ic.top;
+            ic.vy = 0;
+          }
+          break;
+        case 'fall': {
+          ic.vy += 1700 * dt;
+          ic.y += ic.vy * dt;
+          const gy = w.ground.heightAt(ic.x) ?? w.def.waterY;
+          if (ic.y + ic.len >= gy) {
+            ic.state = 'broken';
+            ic.timer = 2.5;
+            this.shards(ic.x, gy);
+            if (Math.abs(p.x - ic.x) < 500) this.sound.sfx('crack');
+          }
+          break;
+        }
+        case 'broken':
+          ic.timer -= dt;
+          if (ic.timer <= 0) {
+            ic.state = 'grow';
+            ic.grow = 0;
+          }
+          break;
+        case 'grow':
+          ic.grow += dt / 0.8;
+          if (ic.grow >= 1) {
+            ic.grow = 1;
+            ic.state = 'hang';
+          }
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Kamera
+  // ---------------------------------------------------------------------
+  camLimits() {
+    const def = this.world.def;
+    const viewBottom = def.waterY + (def.pit === 'water' ? 70 : 60);
+    const max = viewBottom - this.H;
+    const min = Math.min(def.top, max);
+    return { min, max };
+  }
+
+  updateCamera(dt, snap = false) {
+    const p = this.player;
+    const w = this.world;
+    const lim = this.camLimits();
+    const tx = clamp(p.x - this.W * 0.4 + p.facing * this.W * 0.06, 0, Math.max(0, w.length - this.W));
+    let ty = p.y - this.H * 0.6;
+    const top = p.topY();
+    if (top - ty < 80) ty = top - 80;
+    ty = clamp(ty, lim.min, lim.max);
+    if (snap) {
+      this.cam.x = tx;
+      this.cam.y = ty;
+    } else {
+      this.cam.x += (tx - this.cam.x) * (1 - Math.exp(-dt * 5));
+      this.cam.y += (ty - this.cam.y) * (1 - Math.exp(-dt * 3.5));
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Partikel
+  // ---------------------------------------------------------------------
+  puffs(x, y, n, sp, color = '#ffffff') {
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp * (0.4 + Math.random()),
+        vy: Math.sin(a) * sp * (0.4 + Math.random()),
+        g: 260,
+        life: 0.5,
+        max: 0.5,
+        size: 3 + Math.random() * 4,
+        color,
+        kind: 'dot',
+      });
+    }
+  }
+
+  sparkle(x, y, n, color) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const sp = 60 + Math.random() * 160;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        g: 40,
+        life: 0.7,
+        max: 0.7,
+        size: 3 + Math.random() * 4,
+        color,
+        kind: 'spark',
+        rot: Math.random() * TAU,
+      });
+    }
+  }
+
+  splash(x, y) {
+    for (let i = 0; i < 24; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.4;
+      const sp = 150 + Math.random() * 250;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 20,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        g: 900,
+        life: 0.9,
+        max: 0.9,
+        size: 3 + Math.random() * 3,
+        color: Math.random() < 0.5 ? '#bfe6ff' : '#7cc0ec',
+        kind: 'dot',
+      });
+    }
+  }
+
+  steam(x, y, n = 14) {
+    for (let i = 0; i < n; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 40,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -60 - Math.random() * 60,
+        g: -20,
+        life: 1,
+        max: 1,
+        size: 8 + Math.random() * 8,
+        color: 'rgba(230,240,255,0.7)',
+        kind: 'steam',
+      });
+    }
+  }
+
+  shards(x, y) {
+    for (let i = 0; i < 12; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const sp = 100 + Math.random() * 200;
+      this.particles.push({
+        x,
+        y: y - 4,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        g: 1000,
+        life: 0.7,
+        max: 0.7,
+        size: 3 + Math.random() * 3,
+        color: '#c9ecff',
+        kind: 'shard',
+        rot: Math.random() * TAU,
+      });
+    }
+  }
+
+  floatText(text, x, y) {
+    this.particles.push({ x, y, vx: 0, vy: -40, g: 0, life: 1.3, max: 1.3, size: 22, color: '#ffffff', kind: 'text', text });
+  }
+
+  updateParticles(dt) {
+    const ps = this.particles;
+    for (let i = ps.length - 1; i >= 0; i--) {
+      const q = ps[i];
+      q.life -= dt;
+      if (q.life <= 0) {
+        ps.splice(i, 1);
+        continue;
+      }
+      q.vy += q.g * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      if (q.kind === 'confetti') {
+        q.vx *= Math.exp(-dt * 1.5);
+        q.rot += dt * 8;
+      }
+      if (q.rot !== undefined) q.rot += dt * 4;
+    }
+    if (ps.length > 500) ps.splice(0, ps.length - 500);
+  }
+
+  updateSnow(dt, camDX) {
+    const kind = this.bg.th.particles;
+    const W = this.W;
+    const H = this.H;
+    for (const s of this.snow) {
+      if (kind === 'sparkle') {
+        s.y -= 8 * s.z * dt;
+        s.x += Math.sin(this.t * 0.6 + s.p) * 6 * dt - camDX * s.z * 0.5;
+      } else {
+        const sp = kind === 'snow' ? 34 : 24;
+        s.y += (sp + 30 * s.z) * s.z * dt;
+        s.x += Math.sin(this.t * 1.2 + s.p) * 14 * dt - camDX * s.z * 0.6 - 6 * dt;
+      }
+      if (s.y > H + 10) {
+        s.y = -10;
+        s.x = Math.random() * W;
+      }
+      if (s.y < -10) s.y = H + 10;
+      if (s.x < -10) s.x += W + 20;
+      if (s.x > W + 10) s.x -= W + 20;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Zeichnen
+  // ---------------------------------------------------------------------
+  render() {
+    const ctx = this.ctx;
+    const k = this.dpr * this.scale;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    const W = this.W;
+    const H = this.H;
+    const cam = this.cam;
+    const t = this.t;
+    drawBackground(ctx, this.bg, cam, W, H, t);
+    this.drawSnow(ctx, false);
+
+    ctx.save();
+    ctx.translate(-cam.x, -cam.y);
+    const x0 = cam.x;
+    const x1 = cam.x + W;
+    const w = this.world;
+
+    if (w.ceiling) this.drawCeiling(ctx, x0, x1);
+    this.drawPits(ctx, x0, x1);
+    for (const d of w.decor) {
+      if (d.x < x0 - 220 || d.x > x1 + 220) continue;
+      this.drawDecor(ctx, d, t);
+    }
+    this.drawGround(ctx, x0, x1);
+    for (const pl of w.platforms) {
+      if (pl.x + pl.w < x0 - 50 || pl.x > x1 + 50) continue;
+      A.platformArt(ctx, pl, t);
+    }
+    const ex = w.exit;
+    if (ex.x > x0 - 300 && ex.x < x1 + 100) {
+      const open = this.state !== 'menu' && this.allParts();
+      A.igloo(ctx, ex.x, ex.y + 3, open, t);
+    }
+    for (const c of w.checkpoints) if (c.x > x0 - 100 && c.x < x1 + 100) A.lanternPost(ctx, c.x, c.y + 3, c.lit, t);
+    for (const s of w.signs) if (s.x > x0 - 80 && s.x < x1 + 80) A.signPost(ctx, s.x, s.y + 3, s.icon || '!');
+    for (const s of w.springs) if (s.x > x0 - 80 && s.x < x1 + 80) A.trampoline(ctx, s.x, s.y + 2, s.sq);
+    for (const f of w.fires) if (f.x > x0 - 120 && f.x < x1 + 120) A.campfire(ctx, f.x, f.y + 2, t);
+
+    for (const f of w.flakes) {
+      if (f.got || f.x < x0 - 30 || f.x > x1 + 30) continue;
+      A.drawFlake(ctx, f.x, f.y + Math.sin(t * 2.2 + f.phase) * 3, 9, t * 0.7 + f.phase);
+    }
+    for (const pt of w.parts) {
+      if (pt.got || pt.x < x0 - 80 || pt.x > x1 + 80) continue;
+      this.drawPartPickup(ctx, pt, t);
+    }
+    for (const c of w.crows) {
+      if (c.state === 'gone' || c.x < x0 - 60 || c.x > x1 + 60) continue;
+      const hop = c.state === 'walk' ? Math.abs(Math.sin(c.t * 7)) * 4 : 0;
+      A.crow(ctx, c.x, c.y + 2 - hop, c.dir, c.t, c.state === 'fly');
+    }
+    for (const ic of w.icicles) {
+      if (ic.x < x0 - 40 || ic.x > x1 + 40) continue;
+      if (ic.state === 'hang') A.icicle(ctx, ic.x, ic.top, ic.len);
+      else if (ic.state === 'shake') A.icicle(ctx, ic.x + Math.sin(t * 90) * 2, ic.top, ic.len);
+      else if (ic.state === 'fall') A.icicle(ctx, ic.x, ic.y, ic.len);
+      else if (ic.state === 'grow') A.icicle(ctx, ic.x, ic.top, ic.len * ic.grow, 14 * Math.max(0.3, ic.grow));
+    }
+
+    const p = this.player;
+    if (p) {
+      this.drawShadow(ctx, p);
+      p.draw(ctx, t);
+    }
+    this.drawParticles(ctx);
+    ctx.restore();
+
+    this.drawSnow(ctx, true);
+    if (this.state !== 'menu') {
+      this.drawSignBubbles(ctx);
+      this.drawArrow(ctx);
+      this.drawHUD(ctx);
+      this.drawBanner(ctx);
+    }
+    if (this.fade > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${this.fade.toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  drawSnow(ctx, front) {
+    const kind = this.bg.th.particles;
+    if (kind === 'sparkle') {
+      if (front) return;
+      for (const s of this.snow) {
+        const a = 0.3 + 0.5 * Math.sin(this.t * 2 + s.p);
+        ctx.fillStyle = `rgba(170,220,255,${Math.max(0, a).toFixed(3)})`;
+        A.circle(ctx, s.x, s.y, 1 + s.z);
+        ctx.fill();
+      }
+      return;
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    for (const s of this.snow) {
+      const isFront = s.z > 0.95;
+      if (isFront !== front) continue;
+      A.circle(ctx, s.x, s.y, front ? 2.6 * s.z : 0.8 + s.z * 1.5);
+      ctx.fill();
+    }
+  }
+
+  drawShadow(ctx, p) {
+    if (p.alpha <= 0) return;
+    const gy = this.world.ground.heightAt(p.x);
+    let sy = gy;
+    for (const pl of this.world.platforms) {
+      if (p.x >= pl.x && p.x <= pl.x + pl.w && pl.y >= p.y && (sy === null || pl.y < sy)) sy = pl.y;
+    }
+    if (sy === null) return;
+    const h = sy - (p.y + PHYS.R);
+    if (h < -4 || h > 300) return;
+    const k = 1 - h / 300;
+    ctx.fillStyle = `rgba(60,90,140,${(0.22 * k * p.alpha).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(p.x, sy + 1, 24 * (0.6 + 0.4 * k), 5 * (0.6 + 0.4 * k), 0, 0, TAU);
+    ctx.fill();
+  }
+
+  drawPartPickup(ctx, pt, t) {
+    const bob = Math.sin(t * 2.4 + pt.x) * 5;
+    const y = pt.y + bob;
+    A.glow(ctx, pt.x, y, 60, 'rgba(255,245,180,0.75)', 0.8 + 0.2 * Math.sin(t * 4));
+    ctx.save();
+    ctx.translate(pt.x, y);
+    ctx.rotate(t * 0.6);
+    ctx.fillStyle = 'rgba(255,255,230,0.35)';
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(TAU / 8);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-5, -50);
+      ctx.lineTo(5, -50);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    A.drawPart(ctx, pt.id, pt.x, y, 1.25);
+    // kleines Glitzern
+    const sp = (t * 1.3 + pt.x * 0.01) % 1;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(sp * Math.PI);
+    this.star(ctx, pt.x + 20, y - 22, 6, '#ffffff');
+    ctx.restore();
+  }
+
+  star(ctx, x, y, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rr = i % 2 ? r * 0.3 : r;
+      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  drawCeiling(ctx, x0, x1) {
+    const c = this.world.ceiling;
+    const top = this.cam.y - 20;
+    const cy = (x) => c.eval(clamp(x, c.x0, c.x1)).y;
+    const g = ctx.createLinearGradient(0, top, 0, 90);
+    g.addColorStop(0, '#1a1f3d');
+    g.addColorStop(1, '#3a4478');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x0 - 20, top);
+    for (let x = x0 - 20; x <= x1 + 20; x += 10) ctx.lineTo(x, cy(x));
+    ctx.lineTo(x1 + 20, top);
+    ctx.closePath();
+    ctx.fill();
+    // kleine Zapfen (nur Deko)
+    ctx.fillStyle = '#8fb8e6';
+    const start = Math.floor(x0 / 55) * 55;
+    for (let x = start; x < x1 + 60; x += 55) {
+      if (this.world.icicles.some((ic) => Math.abs(ic.x - x) < 30)) continue;
+      const len = 8 + hash(x) * 20;
+      const y = cy(x) - 2;
+      ctx.beginPath();
+      ctx.moveTo(x - 5, y);
+      ctx.lineTo(x + 5, y);
+      ctx.lineTo(x, y + len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(200,225,255,0.6)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = x0 - 20; x <= x1 + 20; x += 10) ctx.lineTo(x, cy(x) - 1);
+    ctx.stroke();
+  }
+
+  drawPits(ctx, x0, x1) {
+    const w = this.world;
+    const def = w.def;
+    const bottom = this.cam.y + this.H + 20;
+    for (const g of w.gaps) {
+      if (g.x1 < x0 - 20 || g.x0 > x1 + 20) continue;
+      if (def.pit === 'water') {
+        const wy = def.waterY;
+        const cave = def.theme === 'cave';
+        const lip = Math.min(g.y0, g.y1);
+        const rg = ctx.createLinearGradient(0, lip, 0, wy);
+        rg.addColorStop(0, cave ? 'rgba(10,14,40,0)' : 'rgba(110,150,205,0)');
+        rg.addColorStop(1, cave ? 'rgba(10,14,40,0.6)' : 'rgba(95,135,195,0.5)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(g.x0 - 2, lip, g.x1 - g.x0 + 4, wy - lip);
+        const grad = ctx.createLinearGradient(0, wy, 0, wy + 140);
+        grad.addColorStop(0, cave ? '#4a6ab8' : '#5aaee0');
+        grad.addColorStop(1, cave ? '#151c40' : '#1d4f86');
+        ctx.fillStyle = grad;
+        ctx.fillRect(g.x0 - 2, wy, g.x1 - g.x0 + 4, bottom - wy);
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let x = g.x0; x <= g.x1; x += 8) {
+          const y = wy + Math.sin(x * 0.05 + this.t * 3) * 2;
+          if (x === g.x0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        // kleine Eisstücke
+        ctx.fillStyle = 'rgba(240,250,255,0.9)';
+        for (let x = g.x0 + 30; x < g.x1 - 20; x += 70) {
+          const y = wy + 4 + Math.sin(this.t * 2 + x) * 1.5;
+          ctx.beginPath();
+          ctx.ellipse(x + hash(x) * 20, y, 8 + hash(x + 1) * 8, 3, 0, 0, TAU);
+          ctx.fill();
+        }
+      } else {
+        const ty = Math.min(g.y0, g.y1) + 40;
+        const grad = ctx.createLinearGradient(0, ty, 0, ty + 300);
+        grad.addColorStop(0, 'rgba(30,38,90,0)');
+        grad.addColorStop(0.4, 'rgba(20,26,66,0.85)');
+        grad.addColorStop(1, '#0b0f2a');
+        ctx.fillStyle = grad;
+        ctx.fillRect(g.x0 - 2, ty, g.x1 - g.x0 + 4, bottom - ty);
+        ctx.fillStyle = 'rgba(220,230,255,0.25)';
+        for (let i = 0; i < 4; i++) {
+          const x = g.x0 + ((g.x1 - g.x0) * (i + 0.5)) / 4 + Math.sin(this.t * 0.8 + i) * 12;
+          ctx.beginPath();
+          ctx.ellipse(x, ty + 150 + i * 12, 40, 10, 0, 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  drawGround(ctx, x0, x1) {
+    const w = this.world;
+    const bottom = this.cam.y + this.H + 20;
+    const themeGround = this.bg.th.ground;
+    for (const s of w.ground.segs) {
+      if (s.x1 < x0 - 10 || s.x0 > x1 + 10) continue;
+      const style = GROUND_STYLES[s.type === 'snow' ? themeGround : s.type] || GROUND_STYLES.snow;
+      const a = Math.max(s.x0, x0 - 12);
+      const b = Math.min(s.x1, x1 + 12);
+      const pts = [];
+      let minY = Infinity;
+      for (let x = a; x < b; x += 8) {
+        const y = s.eval(x).y;
+        pts.push(x, y);
+        minY = Math.min(minY, y);
+      }
+      const yb = s.eval(b).y;
+      pts.push(b, yb);
+      minY = Math.min(minY, yb);
+      const n = pts.length;
+
+      ctx.beginPath();
+      ctx.moveTo(a, bottom);
+      for (let i = 0; i < n; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+      ctx.lineTo(b, bottom);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, minY, 0, minY + 240);
+      g.addColorStop(0, style.body[0]);
+      g.addColorStop(1, style.body[1]);
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      // Punkte im Boden
+      ctx.fillStyle = style.dot;
+      for (let x = Math.ceil(a / 46) * 46; x < b; x += 46) {
+        const y = s.eval(x).y;
+        A.circle(ctx, x + hash(x) * 20, y + style.bandH + 16 + hash(x + 7) * 70, 2 + hash(x + 3) * 3);
+        ctx.fill();
+      }
+
+      // Schneedecke
+      ctx.beginPath();
+      for (let i = 0; i < n; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+      for (let i = n - 2; i >= 0; i -= 2) {
+        const bump = Math.sin(pts[i] * 0.09) * 2.5;
+        ctx.lineTo(pts[i], pts[i + 1] + style.bandH + bump);
+      }
+      ctx.closePath();
+      ctx.fillStyle = style.band;
+      ctx.fill();
+      ctx.strokeStyle = style.edge;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < n; i += 2) {
+        const bump = Math.sin(pts[i] * 0.09) * 2.5;
+        ctx.lineTo(pts[i], pts[i + 1] + style.bandH + bump);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = style.top;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i < n; i += 2) ctx.lineTo(pts[i], pts[i + 1] + 1);
+      ctx.stroke();
+
+      // dunklere Kante an Abgründen
+      for (const [ex, dirx] of [
+        [s.x0, 1],
+        [s.x1, -1],
+      ]) {
+        if (ex < a - 1 || ex > b + 1 || w.ground.segAt(ex - dirx * 3)) continue;
+        const ey = s.eval(ex).y + style.bandH;
+        const eg = ctx.createLinearGradient(ex, 0, ex + dirx * 14, 0);
+        eg.addColorStop(0, 'rgba(40,70,120,0.28)');
+        eg.addColorStop(1, 'rgba(40,70,120,0)');
+        ctx.fillStyle = eg;
+        ctx.fillRect(Math.min(ex, ex + dirx * 14), ey - 4, 14, bottom - ey);
+      }
+
+      if (s.type === 'ice') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let x = Math.ceil(a / 90) * 90; x < b - 20; x += 90) {
+          const y = s.eval(x).y;
+          ctx.moveTo(x, y + 3);
+          ctx.lineTo(x + 14, y + 8);
+          ctx.moveTo(x + 22, y + 3);
+          ctx.lineTo(x + 28, y + 6);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  drawDecor(ctx, d, t) {
+    const theme = this.world.def.theme;
+    switch (d.type) {
+      case 'pine':
+        A.drawSprite(ctx, A.pineSprite(70 * d.s, theme === 'summit' ? '#2d4a63' : '#3d7360'), d.x, d.y, d.flip);
+        break;
+      case 'bigpine':
+        A.drawSprite(ctx, A.pineSprite(150 * d.s, '#2f6250'), d.x, d.y, d.flip);
+        break;
+      case 'snowpine':
+        A.drawSprite(ctx, A.pineSprite(95 * d.s, '#4a7d6c'), d.x, d.y, d.flip);
+        break;
+      case 'bush':
+        A.bush(ctx, d.x, d.y, d.s);
+        break;
+      case 'rock':
+        A.rock(ctx, d.x, d.y, d.s, theme === 'summit' ? '#5d6794' : '#8792a8');
+        break;
+      case 'fence':
+        A.fence(ctx, d.x, d.y, d.s);
+        break;
+      case 'stump':
+        A.stump(ctx, d.x, d.y, d.s);
+        break;
+      case 'reeds':
+        A.reeds(ctx, d.x, d.y, d.s);
+        break;
+      case 'crystal':
+        A.crystal(ctx, d.x, d.y, d.s, d.hue, t);
+        break;
+      case 'stalagmite':
+        A.stalagmite(ctx, d.x, d.y, d.s * 1.2);
+        break;
+      case 'lantern':
+        A.lanternDecor(ctx, d.x, d.y, t);
+        break;
+      case 'hut':
+        A.hut(ctx, d.x, d.y, d.s, t);
+        break;
+      default:
+        break;
+    }
+  }
+
+  drawParticles(ctx) {
+    for (const q of this.particles) {
+      const a = clamp(q.life / q.max, 0, 1);
+      ctx.globalAlpha = q.kind === 'text' ? Math.min(1, a * 2) : a;
+      switch (q.kind) {
+        case 'dot':
+          ctx.fillStyle = q.color;
+          A.circle(ctx, q.x, q.y, q.size);
+          ctx.fill();
+          break;
+        case 'steam':
+          ctx.fillStyle = q.color;
+          A.circle(ctx, q.x, q.y, q.size * (1.6 - a * 0.6));
+          ctx.fill();
+          break;
+        case 'spark':
+          this.star(ctx, q.x, q.y, q.size, q.color);
+          break;
+        case 'shard':
+          ctx.save();
+          ctx.translate(q.x, q.y);
+          ctx.rotate(q.rot);
+          ctx.fillStyle = q.color;
+          ctx.beginPath();
+          ctx.moveTo(-q.size, 0);
+          ctx.lineTo(0, -q.size * 0.6);
+          ctx.lineTo(q.size, 0);
+          ctx.lineTo(0, q.size * 0.6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+          break;
+        case 'confetti':
+          ctx.save();
+          ctx.translate(q.x, q.y);
+          ctx.rotate(q.rot);
+          ctx.fillStyle = q.color;
+          ctx.fillRect(-q.size / 2, -q.size / 4, q.size, q.size / 2);
+          ctx.restore();
+          break;
+        case 'text':
+          ctx.font = `bold ${q.size}px ${FONT}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = 'rgba(40,70,120,0.85)';
+          ctx.strokeText(q.text, q.x, q.y);
+          ctx.fillStyle = q.color;
+          ctx.fillText(q.text, q.x, q.y);
+          break;
+        default:
+          break;
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  drawSignBubbles(ctx) {
+    for (const s of this.world.signs) {
+      if (s.show <= 0.01) continue;
+      const text = (this.isTouch && s.touch) || s.text;
+      const lines = text.split('\n');
+      ctx.font = `bold 17px ${FONT}`;
+      let tw = 0;
+      for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
+      const bw = tw + 28;
+      const bh = lines.length * 22 + 18;
+      const sx = clamp(s.x - this.cam.x, bw / 2 + 8, this.W - bw / 2 - 8);
+      const sy = s.y - this.cam.y - 92 - bh;
+      const e = s.show;
+      ctx.save();
+      ctx.globalAlpha = e;
+      ctx.translate(sx, sy + bh / 2);
+      ctx.scale(0.85 + 0.15 * e, 0.85 + 0.15 * e);
+      A.rr(ctx, -bw / 2, -bh / 2, bw, bh, 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.fill();
+      ctx.strokeStyle = '#7aa3d6';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      const tx = clamp(s.x - this.cam.x - sx, -bw / 2 + 20, bw / 2 - 20);
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.beginPath();
+      ctx.moveTo(tx - 9, bh / 2 - 1);
+      ctx.lineTo(tx, bh / 2 + 12);
+      ctx.lineTo(tx + 9, bh / 2 - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#7aa3d6';
+      ctx.beginPath();
+      ctx.moveTo(tx - 9, bh / 2);
+      ctx.lineTo(tx, bh / 2 + 12);
+      ctx.lineTo(tx + 9, bh / 2);
+      ctx.stroke();
+      ctx.fillStyle = '#244a78';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      lines.forEach((l, i) => ctx.fillText(l, 0, -bh / 2 + 20 + i * 22));
+      ctx.restore();
+    }
+  }
+
+  drawArrow(ctx) {
+    const p = this.player;
+    if (!p || this.state !== 'play') return;
+    const missing = this.world.parts.filter((q) => !q.got);
+    if (!missing.length) return;
+    let best = null;
+    let bd = Infinity;
+    for (const q of missing) {
+      const d = Math.abs(q.x - p.x);
+      if (d < bd) {
+        bd = d;
+        best = q;
+      }
+    }
+    const sx = best.x - this.cam.x;
+    const sy = best.y - this.cam.y;
+    const m = 40;
+    if (sx > m && sx < this.W - m && sy > m && sy < this.H - m) return;
+    const bottomLimit = this.isTouch ? this.H - 150 : this.H - 50;
+    const ax = clamp(sx, 50, this.W - 50);
+    const ay = clamp(sy, 110, bottomLimit);
+    const ang = Math.atan2(sy - ay, sx - ax);
+    const pulse = 1 + 0.08 * Math.sin(this.t * 6);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    A.circle(ctx, 0, 0, 25);
+    ctx.fill();
+    ctx.strokeStyle = '#f0b429';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.fillStyle = '#f0b429';
+    ctx.beginPath();
+    ctx.moveTo(36, 0);
+    ctx.lineTo(25, -9);
+    ctx.lineTo(25, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    A.drawPart(ctx, best.id, 0, 0, 0.75);
+    ctx.restore();
+  }
+
+  drawHUD(ctx) {
+    const w = this.world;
+    const parts = w.parts;
+    const slotW = 46;
+    const panelW = 22 + parts.length * slotW + 118;
+    const x = 12;
+    const y = 12;
+    ctx.save();
+    A.rr(ctx, x, y, panelW, 60, 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(70,110,160,0.35)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    parts.forEach((pt, i) => {
+      const cx = x + 32 + i * slotW;
+      const cy = y + 30;
+      ctx.fillStyle = pt.got ? '#fff6d6' : '#e3ecf7';
+      A.circle(ctx, cx, cy, 21);
+      ctx.fill();
+      ctx.strokeStyle = pt.got ? '#f0b429' : 'rgba(110,140,180,0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.save();
+      if (!pt.got) ctx.globalAlpha = 0.22;
+      A.drawPart(ctx, pt.id, cx, cy, 0.78);
+      ctx.restore();
+      if (pt.got) {
+        ctx.fillStyle = '#3fbf6a';
+        A.circle(ctx, cx + 14, cy + 14, 7);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + 10.5, cy + 14);
+        ctx.lineTo(cx + 13.5, cy + 17);
+        ctx.lineTo(cx + 18, cy + 11);
+        ctx.stroke();
+      }
+    });
+    const fx = x + 22 + parts.length * slotW + 18;
+    A.drawFlake(ctx, fx, y + 30, 11, this.t * 0.5);
+    ctx.font = `bold 21px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2d5a8a';
+    ctx.fillText(`${this.flakesGot}/${this.flakesTotal}`, fx + 17, y + 31);
+    ctx.restore();
+  }
+
+  drawBanner(ctx) {
+    const b = this.banner;
+    if (!b) return;
+    const inT = Math.min(1, b.t / 0.3);
+    const outT = Math.min(1, (b.dur - b.t) / 0.4);
+    const e = Math.min(inT, outT);
+    const s = 0.7 + 0.3 * (1 - Math.pow(1 - inT, 3)) * (inT < 1 ? 1.08 : 1);
+    ctx.save();
+    ctx.globalAlpha = clamp(e, 0, 1);
+    ctx.font = `bold 24px ${FONT}`;
+    const tw = ctx.measureText(b.text).width;
+    const iconW = b.icon ? 48 : 0;
+    const bw = Math.min(this.W - 24, tw + 48 + iconW);
+    const bh = 56;
+    const cx = this.W / 2;
+    const cy = 112;
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    A.rr(ctx, -bw / 2, -bh / 2, bw, bh, 20);
+    const g = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
+    g.addColorStop(0, '#5aa2e6');
+    g.addColorStop(1, '#3a78c4');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (b.icon) {
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      A.circle(ctx, -bw / 2 + 34, 0, 20);
+      ctx.fill();
+      A.drawPart(ctx, b.icon, -bw / 2 + 34, 0, 0.72);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let text = b.text;
+    const maxW = bw - 36 - iconW;
+    if (tw > maxW) {
+      const k = maxW / tw;
+      ctx.font = `bold ${Math.floor(24 * k)}px ${FONT}`;
+    }
+    ctx.fillText(text, iconW / 2, 1);
+    ctx.restore();
+  }
+}

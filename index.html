@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#7fb6ec">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Flocke rollt los! – Ein Winter-Jump'n'Run: Hilf dem Schneemann Flocke, alle seine Teile wiederzufinden.">
+  <title>Flocke rollt los! – Ein Winterspiel</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="title">
+  <canvas id="game" aria-label="Spielfeld"></canvas>
+
+  <!-- Knöpfe oben rechts -->
+  <div id="hud" class="ingame">
+    <button class="round" id="btn-sound" aria-label="Ton an/aus">
+      <svg viewBox="0 0 24 24" class="ico-on"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
+      <svg viewBox="0 0 24 24" class="ico-off"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
+    </button>
+    <button class="round" id="btn-pause" aria-label="Pause">
+      <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5" /><rect x="14" y="5" width="4" height="14" rx="1.5" /></svg>
+    </button>
+  </div>
+
+  <!-- Touch-Steuerung -->
+  <div id="touch" class="ingame">
+    <div class="pad-left">
+      <button data-btn="left" aria-label="Nach links rollen">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7" /></svg>
+      </button>
+      <button data-btn="right" aria-label="Nach rechts rollen">
+        <svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7" /></svg>
+      </button>
+    </div>
+    <button data-btn="jump" class="jump" aria-label="Springen">
+      <svg viewBox="0 0 24 24"><path d="M5 15l7-8 7 8" /></svg>
+    </button>
+  </div>
+
+  <!-- Titel -->
+  <section class="screen visible" id="scr-title">
+    <div class="card title-card">
+      <img id="title-snowman" class="snowman-img" alt="Der Schneemann Flocke">
+      <div class="title-text">
+        <h1>Flocke rollt los!</h1>
+        <p class="sub">Ein Winter-Abenteuer</p>
+        <button class="btn big primary" data-act="play">Spielen</button>
+        <button class="btn" data-act="map">Levels</button>
+        <button class="btn small ghost" data-act="fullscreen" id="btn-fs">Vollbild</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Geschichte -->
+  <section class="screen" id="scr-story">
+    <div class="card story-card">
+      <h2>Oh nein!</h2>
+      <p>Heute Nacht hat ein wilder Schneesturm den Schneemann <b>Flocke</b> in alle Richtungen verweht.</p>
+      <p>Nur seine unterste Kugel ist noch übrig. Hilf Flocke, alle seine Teile wiederzufinden!</p>
+      <div class="controls-help">
+        <div class="kbd-help"><span class="key">←</span><span class="key">→</span> rollen &nbsp; <span class="key">↑</span> / <span class="key wide">Leertaste</span> springen</div>
+        <div class="touch-help">Unten links: <b>◀ ▶</b> rollen &nbsp; Unten rechts: <b>⬆</b> springen</div>
+      </div>
+      <button class="btn big primary" data-act="story-ok">Los geht's!</button>
+    </div>
+  </section>
+
+  <!-- Levelkarte -->
+  <section class="screen" id="scr-map">
+    <div class="card map-card">
+      <h2>Wähle ein Level</h2>
+      <div id="level-list"></div>
+      <div class="row">
+        <button class="btn" data-act="title">Zurück</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Level-Start -->
+  <section class="screen" id="scr-intro">
+    <div class="card intro-card">
+      <p class="eyebrow" id="intro-num">Level 1</p>
+      <h2 id="intro-name">Die Schneewiese</h2>
+      <p id="intro-tip"></p>
+      <p class="find">Finde:</p>
+      <div id="intro-parts" class="part-row"></div>
+      <div class="row">
+        <button class="btn" data-act="map">Levels</button>
+        <button class="btn big primary" data-act="start">Start</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pause -->
+  <section class="screen" id="scr-pause">
+    <div class="card pause-card">
+      <h2>Pause</h2>
+      <button class="btn big primary" data-act="resume">Weiter</button>
+      <button class="btn" data-act="restart">Level neu starten</button>
+      <button class="btn" data-act="map">Levels</button>
+    </div>
+  </section>
+
+  <!-- Geschafft -->
+  <section class="screen" id="scr-complete">
+    <div class="card complete-card">
+      <h2>Geschafft!</h2>
+      <div class="complete-body">
+        <img id="complete-snowman" class="snowman-img" alt="Flocke">
+        <div>
+          <div class="stars" id="complete-stars"></div>
+          <p class="flake-count" id="complete-flakes"></p>
+          <p id="complete-msg"></p>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" data-act="again">Nochmal</button>
+        <button class="btn" data-act="map">Levels</button>
+        <button class="btn big primary" data-act="next">Weiter</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Finale -->
+  <section class="screen" id="scr-final">
+    <div class="card final-card">
+      <h2>Hurra! Flocke ist wieder ganz!</h2>
+      <img id="final-snowman" class="snowman-img big" alt="Flocke, wieder komplett">
+      <p>Danke, dass du Flocke geholfen hast. Jetzt kann er den ganzen Winter lang auf dem Gipfel stehen und die Polarlichter anschauen.</p>
+      <p class="flake-count" id="final-flakes"></p>
+      <div class="row">
+        <button class="btn" data-act="map">Levels</button>
+        <button class="btn big primary" data-act="title">Zum Anfang</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Hochformat-Hinweis -->
+  <div id="rotate">
+    <div class="card">
+      <div class="phone"></div>
+      <p>Dreh dein Gerät quer,<br>dann macht es mehr Spaß!</p>
+      <button class="btn small" data-act="rotate-ok">Trotzdem spielen</button>
+    </div>
+  </div>
+
+  <noscript><p class="noscript">Bitte JavaScript einschalten, um das Spiel zu spielen.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
