@@ -30,12 +30,20 @@ Auf Handys und Tablets spielt man am besten im Querformat.
 
 Gut zu wissen:
 
-- Lagerfeuer lassen Flocke schmelzen.
+- Lagerfeuer lassen Flocke schmelzen, wackelnde Eiszapfen fallen gleich herunter
+  (ihr Schatten zeigt, wo).
 - Auf Krähen kann man draufspringen.
 - Trampoline schießen Flocke hoch hinauf.
 - An Laternen geht es nach einem Missgeschick weiter.
-- Für jedes Level gibt es bis zu drei Sterne für gesammelte Schneeflocken.
-- Der Fortschritt wird im Browser gespeichert.
+- Für jedes Level gibt es bis zu drei Sterne für gesammelte Schneeflocken. Die Sterne
+  leuchten schon während des Spiels oben in der Anzeige auf.
+- In jedem Level ist eine **goldene Schneeflocke** versteckt.
+- Mit Sternen und Goldflocken schaltet man im **Kleiderschrank** neue Schal-Farben frei.
+- Wer noch nicht so gut lesen kann, tippt auf den Lautsprecher-Knopf bei der Geschichte und
+  den Level-Beschreibungen: Dann wird der Text vorgelesen (wenn das Gerät eine deutsche
+  Stimme hat).
+- Der Fortschritt wird im Browser gespeichert. Nach dem ersten Besuch läuft das Spiel auch
+  ohne Internet.
 
 ## Technik
 
@@ -45,15 +53,20 @@ Gut zu wissen:
 - Lokal starten: `python3 -m http.server` im Ordner ausführen und `http://localhost:8000` öffnen.
 
 ```
-index.html          Seite mit Menüs und Touch-Knöpfen
-style.css           Aussehen der Menüs
-js/main.js          Start, Menüs, Speicherstand
-js/game.js          Spielschleife, Regeln, Kamera, Zeichnen
-js/player.js        Rollende Schneekugel (Physik)
-js/world.js         Boden, Plattformen, Gegenstände
-js/levels.js        Die fünf Level
-js/art.js           Alle Zeichnungen (Schneemann, Bäume, Krähen …)
-js/bg.js            Hintergründe mit Parallax
-js/audio.js         Musik und Geräusche
-js/input.js         Tastatur und Touch
+index.html            Seite mit Menüs und Touch-Knöpfen
+style.css             Aussehen der Menüs
+manifest.webmanifest  App-Angaben (Name, Icons) für "Zum Home-Bildschirm"
+sw.js                 Service Worker: offline spielbar, online immer die neueste Version
+icons/                App-Icons (aus der Schneemann-Zeichnung des Spiels erzeugt)
+js/main.js            Start, Menüs, Speicherstand, Kleiderschrank
+js/game.js            Spielschleife, Regeln, Kamera, Zeichnen, Finale
+js/player.js          Rollende Schneekugel (Physik und Animationen)
+js/world.js           Boden, Plattformen, Gegenstände
+js/levels.js          Die fünf Level und Flockes Sprüche
+js/art.js             Alle Zeichnungen (Schneemann, Bäume, Krähen …)
+js/bg.js              Hintergründe mit Parallax
+js/audio.js           Musik (eigene Variante pro Welt) und Geräusche
+js/input.js           Tastatur und Touch (Daumen-Zonen)
+js/speech.js          Vorlesen für Leseanfänger
+js/util.js            Kleine Hilfsfunktionen
 ```
