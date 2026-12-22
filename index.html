@@ -30,6 +30,9 @@
 
   <!-- Touch-Steuerung -->
   <div id="touch" class="ingame">
+    <!-- Große unsichtbare Daumen-Zonen (links rollen, rechts springen) -->
+    <div class="zone zone-move" aria-hidden="true"></div>
+    <div class="zone zone-jump" aria-hidden="true"></div>
     <div class="pad-left">
       <button data-btn="left" aria-label="Nach links rollen">
         <svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7" /></svg>
@@ -60,6 +63,9 @@
   <!-- Geschichte -->
   <section class="screen" id="scr-story">
     <div class="card story-card">
+      <button class="round speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
+        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
+      </button>
       <h2>Oh nein!</h2>
       <p>Heute Nacht hat ein wilder Schneesturm den Schneemann <b>Flocke</b> in alle Richtungen verweht.</p>
       <p>Nur seine unterste Kugel ist noch übrig. Hilf Flocke, alle seine Teile wiederzufinden!</p>
@@ -85,6 +91,9 @@
   <!-- Level-Start -->
   <section class="screen" id="scr-intro">
     <div class="card intro-card">
+      <button class="round speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
+        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
+      </button>
       <p class="eyebrow" id="intro-num">Level 1</p>
       <h2 id="intro-name">Die Schneewiese</h2>
       <p id="intro-tip"></p>
@@ -149,6 +158,9 @@
       <button class="btn small" data-act="rotate-ok">Trotzdem spielen</button>
     </div>
   </div>
+
+  <!-- Unsichtbare Sonde: misst die Safe-Area (Notch) für das Canvas-HUD -->
+  <div id="safe" aria-hidden="true"></div>
 
   <noscript><p class="noscript">Bitte JavaScript einschalten, um das Spiel zu spielen.</p></noscript>
   <script type="module" src="js/main.js"></script>

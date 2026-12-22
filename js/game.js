@@ -56,6 +56,13 @@ export class Game {
     this.say = null;
     this.fin = null;
     this.motionMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    // Bildschirm/Bedienung (Vertrag 2): UI-Faktor, Safe-Area, Unterkante der HTML-Knöpfe
+    this.uiK = 1;
+    this.safe = { l: 0, r: 0, t: 0, b: 0 };
+    this.hudBottom = 70;
+    // Grafikqualität: 2 = voll, 1 = sparsam, 0 = langsames Gerät (wird nur heruntergestuft)
+    this.quality = 2;
+    this.dprCap = 2;
     this.resize();
     this.setMenuScene(0);
   }
@@ -64,11 +71,15 @@ export class Game {
   // Größe & Szenen
   // ---------------------------------------------------------------------
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.cv.width = Math.round(w * dpr);
-    this.cv.height = Math.round(h * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap || 2);
+    // iOS meldet beim Drehen kurz 0 – nie durch 0 teilen
+    const w = Math.max(1, window.innerWidth || 0);
+    const h = Math.max(1, window.innerHeight || 0);
+    const cw = Math.round(w * dpr);
+    const ch = Math.round(h * dpr);
+    // Nur neu anlegen, wenn sich die Größe wirklich ändert (sonst unnötig leeren)
+    if (this.cv.width !== cw) this.cv.width = cw;
+    if (this.cv.height !== ch) this.cv.height = ch;
     const minW = w < h ? 520 : 760;
     let scale = h / 540;
     if (w / scale < minW) scale = w / minW;
@@ -76,8 +87,41 @@ export class Game {
     this.dpr = dpr;
     this.W = w / scale;
     this.H = h / scale;
+    // Auf Handys ist alles klein: Texte/HUD im Canvas entsprechend größer zeichnen
+    this.uiK = clamp(0.85 / scale, 1, 1.5);
     A.setSpriteScale(scale * dpr);
     this.initSnow();
+    this.measureUI();
+  }
+
+  /** Safe-Area (Notch) und Unterkante der Ton-/Pause-Knöpfe in Spiel-Einheiten messen. */
+  measureUI() {
+    if (typeof document === 'undefined') return;
+    const s = this.scale || 1;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    let l = 0;
+    let r = 0;
+    let t = 0;
+    let b = 0;
+    const probe = document.getElementById('safe');
+    const pr = probe && probe.getBoundingClientRect();
+    if (pr && pr.width > 0 && pr.height > 0) {
+      l = Math.max(0, pr.left);
+      t = Math.max(0, pr.top);
+      r = Math.max(0, w - pr.right);
+      b = Math.max(0, h - pr.bottom);
+    }
+    this.safe = { l: l / s, r: r / s, t: t / s, b: b / s };
+    let bottom = 0;
+    for (const id of ['btn-pause', 'btn-sound']) {
+      const el = document.getElementById(id);
+      const br = el && el.getBoundingClientRect();
+      if (br && br.height > 0 && br.top < h / 2) bottom = Math.max(bottom, br.bottom);
+    }
+    // Knöpfe gerade unsichtbar (Menü): Lage aus dem CSS (#hud: top 12px + Safe-Area, 52px hoch)
+    if (!bottom) bottom = t + 12 + 52;
+    this.hudBottom = bottom / s;
   }
 
   setMenuScene(idx) {
@@ -201,16 +245,13 @@ export class Game {
     if (this.hitstop > 0) {
       // kurze Trefferpause: Physik steht, Animationen laufen weiter
       this.hitstop -= dt;
-      this.acc = -dt;
+    } else if (dt > 0) {
+      // Halb-fester Zeitschritt: jeder Frame wird in n gleich große Schritte <= STEP geteilt.
+      // Bei 60 Hz genau 2 × 1/120 s (wie bisher), bei 90/120/144 Hz ruckelfrei ohne Leer-Frames.
+      const n = Math.max(1, Math.ceil(dt / STEP - 1e-6));
+      const h = dt / n;
+      for (let i = 0; i < n; i++) this.fixed(h);
     }
-    this.acc += dt;
-    let steps = 0;
-    while (this.acc >= STEP && steps < 10) {
-      this.fixed(STEP);
-      this.acc -= STEP;
-      steps++;
-    }
-    if (steps >= 10) this.acc = 0;
 
     const p = this.player;
     p.animate(dt, this.world, this.input.left || this.input.right || this.input.jumpHeld);

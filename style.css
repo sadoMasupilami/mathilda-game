@@ -676,3 +676,117 @@ body.hint-jump #touch [data-btn='jump'] {
   }
 }
 /* === /levels === */
+
+/* === robust === */
+/* Daumen-Zonen: große unsichtbare Flächen statt punktgenauer Knöpfe (die Knöpfe zeigen an, was passiert) */
+#touch .zone {
+  position: fixed;
+  top: 30%;
+  bottom: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#touch .zone-move {
+  left: 0;
+  width: 50%;
+}
+
+#touch .zone-jump {
+  right: 0;
+  width: 46%;
+}
+
+#touch button {
+  position: relative;
+  z-index: 1;
+}
+
+/* Kleine Handys quer: größere Knöpfe */
+@media (max-height: 520px) {
+  #touch button {
+    width: 80px;
+    height: 80px;
+  }
+  #touch button.jump {
+    width: 96px;
+    height: 96px;
+  }
+}
+
+/* Unsichtbare Sonde: so groß wie der sichere Bereich (ohne Notch) */
+#safe {
+  position: fixed;
+  left: var(--safe-l);
+  right: var(--safe-r);
+  top: var(--safe-t);
+  bottom: var(--safe-b);
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Kurz nach dem Erscheinen eines Bildschirms keine Knopf-Tipps (gegen versehentliches Weitertippen) */
+body.arming .screen .btn,
+body.arming .screen .level {
+  pointer-events: none;
+}
+
+/* Hochformat: Der Dreh-Hinweis bleibt auch über der Pause sichtbar */
+@media (orientation: portrait) {
+  body.touch[data-screen='pause']:not(.rotate-ok) #rotate {
+    display: flex;
+  }
+  body.touch[data-screen='pause']:not(.rotate-ok) #scr-pause .card {
+    visibility: hidden;
+  }
+}
+
+/* Vorlese-Knopf (nur sichtbar, wenn eine deutsche Stimme da ist) */
+.story-card,
+.intro-card {
+  position: relative;
+}
+
+.speak {
+  display: none;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 48px;
+  height: 48px;
+  background: #eaf3fd;
+  box-shadow: 0 3px 0 #b9cfe8;
+  z-index: 1;
+}
+
+body.can-speak .speak {
+  display: flex;
+}
+
+@media (max-width: 480px) {
+  .speak {
+    top: 6px;
+    right: 6px;
+    width: 42px;
+    height: 42px;
+  }
+}
+
+.speak.speaking {
+  background: #ffd98a;
+  box-shadow: 0 3px 0 #d9a440;
+  animation: speakpulse 0.9s ease-in-out infinite;
+}
+
+.speak:focus-visible {
+  outline: 3px solid var(--blue-light);
+  outline-offset: 2px;
+}
+
+@keyframes speakpulse {
+  50% {
+    box-shadow: 0 3px 0 #d9a440, 0 0 0 7px rgba(255, 201, 40, 0.45);
+  }
+}
+/* === /robust === */

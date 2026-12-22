@@ -184,8 +184,9 @@ function drawMountains(ctx, L, ox, oy, W, H) {
 
 function drawHills(ctx, L, ox, oy, W, H) {
   ctx.fillStyle = L.color;
-  // Bäume hinter der Hügelkante
-  for (const tr of L.treeList) {
+  // Bäume hinter der Hügelkante (auf langsamen Geräten: ferne Baumreihe bzw. alle weglassen)
+  const skipTrees = quality === 0 || (quality < 2 && L.f < 0.3);
+  for (const tr of skipTrees ? [] : L.treeList) {
     const sx = tr.x - ox;
     if (sx < -60 || sx > W + 60) continue;
     drawSprite(ctx, pineSprite(tr.h, L.trees.color, L.trees.snow), sx, hillY(L, tr.x) - oy + 6);
@@ -261,12 +262,35 @@ function drawAurora(ctx, W, H, t, camX) {
   ctx.restore();
 }
 
+// Grafikqualität (2 = voll, 1 = sparsam, 0 = langsames Gerät); setzt main.js bei Bedarf herunter
+let quality = 2;
+export function setBgQuality(q) {
+  quality = q;
+}
+
+/** Himmelsverlauf nur einmal pro Höhe in eine schmale Leinwand malen und dann strecken. */
+function skyImage(ctx, bg, H) {
+  const k = Math.abs(ctx.getTransform ? ctx.getTransform().d : 1) || 1;
+  const h = Math.max(2, Math.min(4096, Math.ceil(H * k)));
+  let s = bg.skyCache;
+  if (!s || s.h !== h) {
+    const cv = document.createElement('canvas');
+    cv.width = 4;
+    cv.height = h;
+    const c = cv.getContext('2d');
+    const g = c.createLinearGradient(0, 0, 0, h);
+    for (const [o, col] of bg.th.sky) g.addColorStop(o, col);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 4, h);
+    s = bg.skyCache = { h, cv };
+  }
+  return s.cv;
+}
+
 export function drawBackground(ctx, bg, cam, W, H, t) {
   const th = bg.th;
-  const sky = ctx.createLinearGradient(0, 0, 0, H);
-  for (const [o, c] of th.sky) sky.addColorStop(o, c);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
+  // Mittlere Pixelspalten strecken (keine weichen Ränder an den Seiten)
+  ctx.drawImage(skyImage(ctx, bg, H), 1, 0, 2, bg.skyCache.h, 0, 0, W, H);
 
   if (th.stars) {
     for (const s of bg.stars) {
@@ -276,7 +300,7 @@ export function drawBackground(ctx, bg, cam, W, H, t) {
       ctx.fill();
     }
   }
-  if (th.aurora) drawAurora(ctx, W, H, t, cam.x);
+  if (th.aurora && quality > 0) drawAurora(ctx, W, H, t, cam.x);
   if (th.moon) {
     const m = th.moon;
     glow(ctx, m.x * W, m.y * H, m.r * 4, 'rgba(220,230,255,0.45)');

@@ -16,7 +16,7 @@ export class Input {
       if ([...LEFT, ...RIGHT, ...JUMP, 'ArrowDown'].includes(e.code)) e.preventDefault();
       if (JUMP.includes(e.code) && !e.repeat) this.jumpQueued = true;
       this.keys.add(e.code);
-      if (this.onKey && !e.repeat) this.onKey(e.code);
+      if (this.onKey && !e.repeat) this.onKey(e.code, e);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.clear());
@@ -25,15 +25,22 @@ export class Input {
   }
 
   _initTouch(root) {
+    // Daumen-Zonen: Die ganze untere linke Fläche rollt (links/rechts je nach x),
+    // die untere rechte Fläche springt. Die sichtbaren Knöpfe zeigen nur an, was passiert.
     const buttons = [...root.querySelectorAll('[data-btn]')];
-    const hit = (x, y) => {
-      for (const b of buttons) {
-        const r = b.getBoundingClientRect();
-        const pad = 14;
-        if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
-          return b.dataset.btn;
-        }
-      }
+    const btn = (name) => buttons.find((b) => b.dataset.btn === name);
+    const moveDir = (x) => {
+      const L = btn('left')?.getBoundingClientRect();
+      const R = btn('right')?.getBoundingClientRect();
+      if (!L || !R || !L.width || !R.width) return x < window.innerWidth * 0.12 ? 'left' : 'right';
+      return x < (L.right + R.left) / 2 ? 'left' : 'right';
+    };
+    const kindOf = (el) => {
+      if (!el || !el.closest) return null;
+      const b = el.closest('[data-btn]');
+      if (b && root.contains(b)) return b.dataset.btn === 'jump' ? 'jump' : 'move';
+      if (el.closest('.zone-jump')) return 'jump';
+      if (el.closest('.zone-move')) return 'move';
       return null;
     };
     const sync = () => {
@@ -43,32 +50,27 @@ export class Input {
       this.touch.jump = vals.includes('jump');
       for (const b of buttons) b.classList.toggle('active', vals.includes(b.dataset.btn));
     };
-    for (const b of buttons) {
-      b.addEventListener(
-        'pointerdown',
-        (e) => {
-          e.preventDefault();
-          const name = b.dataset.btn;
-          this.pointers.set(e.pointerId, name);
-          if (name === 'jump') this.jumpQueued = true;
-          try {
-            b.releasePointerCapture?.(e.pointerId);
-          } catch (_) {
-            /* egal */
-          }
-          sync();
-        },
-        { passive: false }
-      );
-    }
+    root.addEventListener(
+      'pointerdown',
+      (e) => {
+        const kind = kindOf(e.target);
+        if (!kind) return;
+        e.preventDefault();
+        const name = kind === 'jump' ? 'jump' : moveDir(e.clientX);
+        this.pointers.set(e.pointerId, name);
+        if (name === 'jump') this.jumpQueued = true;
+        sync();
+      },
+      { passive: false }
+    );
+    // Rutscht der Daumen beim Rollen, zählt nur die waagerechte Lage (nach oben/unten egal).
     window.addEventListener(
       'pointermove',
       (e) => {
-        if (!this.pointers.has(e.pointerId)) return;
         const prev = this.pointers.get(e.pointerId);
-        const now = hit(e.clientX, e.clientY);
+        if (prev !== 'left' && prev !== 'right') return;
+        const now = moveDir(e.clientX);
         if (now !== prev) {
-          if (now === 'jump') this.jumpQueued = true;
           this.pointers.set(e.pointerId, now);
           sync();
         }
