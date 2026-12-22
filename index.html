@@ -80,10 +80,32 @@
   <!-- Levelkarte -->
   <section class="screen" id="scr-map">
     <div class="card map-card">
-      <h2>Wähle ein Level</h2>
+      <div class="map-head">
+        <img id="map-snowman" class="snowman-img small" alt="Flocke mit allen Teilen, die du schon gefunden hast">
+        <div>
+          <h2>Wähle ein Level</h2>
+          <p class="map-total"><span id="map-stars"></span><span id="map-gold"></span></p>
+        </div>
+      </div>
       <div id="level-list"></div>
       <div class="row">
         <button class="btn" data-act="title">Zurück</button>
+        <button class="btn wardrobe-btn" data-act="wardrobe" id="btn-wardrobe"><img id="wardrobe-ico" alt=""> Schals<span class="new-dot" hidden>!</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Kleiderschrank: Schals -->
+  <section class="screen" id="scr-wardrobe">
+    <div class="card wardrobe-card">
+      <h2>Flockes Schals</h2>
+      <p class="ward-have" id="ward-have"></p>
+      <div class="wardrobe-body">
+        <img id="wardrobe-snowman" class="snowman-img" alt="Flocke mit seinem Schal">
+        <div id="scarf-list"></div>
+      </div>
+      <div class="row">
+        <button class="btn big primary" data-act="map">Fertig</button>
       </div>
     </div>
   </section>
@@ -113,6 +135,7 @@
       <button class="btn big primary" data-act="resume">Weiter</button>
       <button class="btn" data-act="restart">Level neu starten</button>
       <button class="btn" data-act="map">Levels</button>
+      <button class="btn" data-act="music" id="btn-music">♪ Musik: an</button>
     </div>
   </section>
 
@@ -121,11 +144,17 @@
     <div class="card complete-card">
       <h2>Geschafft!</h2>
       <div class="complete-body">
-        <img id="complete-snowman" class="snowman-img" alt="Flocke">
+        <div class="complete-pic">
+          <img id="complete-snowman" class="snowman-img" alt="Flocke">
+          <span class="record" id="complete-record" hidden>Neuer Rekord!</span>
+        </div>
         <div>
           <div class="stars" id="complete-stars"></div>
           <p class="flake-count" id="complete-flakes"></p>
           <p id="complete-msg"></p>
+          <div class="part-progress" id="complete-parts"></div>
+          <p class="part-caption" id="complete-parts-txt"></p>
+          <span class="new-scarf" id="complete-scarf" hidden><img alt=""> Neuer Schal!</span>
         </div>
       </div>
       <div class="row">
@@ -140,9 +169,17 @@
   <section class="screen" id="scr-final">
     <div class="card final-card">
       <h2>Hurra! Flocke ist wieder ganz!</h2>
-      <img id="final-snowman" class="snowman-img big" alt="Flocke, wieder komplett">
-      <p>Danke, dass du Flocke geholfen hast. Jetzt kann er den ganzen Winter lang auf dem Gipfel stehen und die Polarlichter anschauen.</p>
-      <p class="flake-count" id="final-flakes"></p>
+      <div class="final-body">
+        <img id="final-snowman" class="snowman-img big" alt="Flocke, wieder komplett">
+        <div class="final-text">
+          <p>Danke, dass du Flocke geholfen hast. Jetzt kann er den ganzen Winter lang auf dem Gipfel stehen und die Polarlichter anschauen.</p>
+          <div class="final-stats">
+            <span class="fstat" id="final-stars"></span>
+            <span class="fstat" id="final-gold"></span>
+          </div>
+          <p class="flake-count" id="final-flakes"></p>
+        </div>
+      </div>
       <div class="row">
         <button class="btn" data-act="map">Levels</button>
         <button class="btn big primary" data-act="title">Zum Anfang</button>

@@ -790,3 +790,679 @@ body.can-speak .speak {
   }
 }
 /* === /robust === */
+
+/* === menus === */
+/* Ton-Knopf auf allen Bildschirmen (Pause-Knopf nur im Spiel) */
+body:not([data-screen='game']) #hud {
+  display: flex;
+  z-index: 11;
+}
+
+body:not([data-screen='game']) #btn-pause {
+  display: none;
+}
+
+/* Größere Knöpfe für Finger, mehr Abstand zwischen Nachbarn */
+body.touch .btn {
+  min-height: 48px;
+}
+
+body.touch .btn.big {
+  min-height: 54px;
+}
+
+.intro-card .row .btn + .btn,
+.complete-card .row .btn + .btn {
+  margin-left: 14px;
+}
+
+.complete-body [hidden],
+.wardrobe-btn [hidden],
+.btn[hidden] {
+  display: none !important;
+}
+
+.st {
+  color: #ffb400;
+  text-shadow: 0 2px 0 #d9960b;
+}
+
+#btn-music.off {
+  color: #8aa2bf;
+}
+
+/* Levelkarte: Kopf mit Flocke und Gesamtstand */
+.map-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.map-head h2 {
+  margin: 0;
+}
+
+.snowman-img.small {
+  width: 100px;
+}
+
+.map-total,
+.ward-have {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 18px;
+  margin: 2px 0 0;
+  font-weight: bold;
+}
+
+.map-total span,
+.ward-have span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-total img,
+.ward-have img {
+  width: 28px;
+  height: 28px;
+}
+
+#level-list {
+  margin-top: 18px;
+}
+
+.level .lgold {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 28px;
+  height: 28px;
+}
+
+.level.next {
+  box-shadow: 0 0 0 4px #ffc928, 0 5px 0 rgba(0, 0, 0, 0.18);
+  animation: bob 1.6s ease-in-out infinite;
+}
+
+.next-tag {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  background: #ffc928;
+  color: #6b4300;
+  font-size: 13px;
+  font-weight: bold;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  text-shadow: none;
+  box-shadow: 0 2px 0 #d9960b;
+}
+
+.wardrobe-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.wardrobe-btn img {
+  width: 32px;
+  height: 32px;
+  margin: -8px 0 -8px -6px;
+}
+
+.new-dot {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ff5a3c;
+  color: #fff;
+  font-size: 16px;
+  line-height: 24px;
+  text-align: center;
+  box-shadow: 0 2px 0 #b83a20;
+  animation: bob 1.2s ease-in-out infinite;
+}
+
+/* Kleiderschrank */
+.wardrobe-card {
+  max-width: 720px;
+}
+
+.wardrobe-card h2 {
+  margin-bottom: 0;
+}
+
+.ward-have {
+  margin-bottom: 8px;
+}
+
+.wardrobe-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.wardrobe-body .snowman-img {
+  width: 170px;
+  flex: none;
+}
+
+#scarf-list {
+  flex: 1;
+  max-width: 430px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.scarf {
+  position: relative;
+  border: none;
+  border-radius: 18px;
+  background: #eaf3fd;
+  box-shadow: 0 4px 0 #b9cfe8;
+  font-family: var(--font);
+  font-weight: bold;
+  font-size: 15px;
+  color: var(--ink);
+  padding: 6px 4px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.scarf .sc-img {
+  width: 60px;
+  height: 60px;
+}
+
+.scarf:active {
+  transform: translateY(3px);
+}
+
+.scarf:focus-visible {
+  outline: 3px solid var(--blue-light);
+  outline-offset: 2px;
+}
+
+.scarf.chosen {
+  background: #fff6d6;
+  box-shadow: 0 0 0 4px #ffc928, 0 4px 0 4px #d9960b;
+}
+
+.scarf.chosen::after {
+  content: '✓';
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #3fae5a;
+  color: #fff;
+  font-size: 18px;
+  line-height: 28px;
+  box-shadow: 0 2px 0 #2a7d3e;
+}
+
+.scarf.locked {
+  cursor: not-allowed;
+  background: #dfe7f1;
+  box-shadow: 0 4px 0 #b3c2d4;
+}
+
+.scarf.locked .sc-img {
+  opacity: 0.45;
+}
+
+.scarf.locked .sc-name {
+  opacity: 0.55;
+}
+
+.scarf .need {
+  position: absolute;
+  top: -8px;
+  left: -6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 9px 2px 5px;
+  border-radius: 999px;
+  background: rgba(35, 70, 111, 0.9);
+  color: #fff;
+  font-size: 17px;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(20, 40, 70, 0.35);
+}
+
+.scarf .need img {
+  width: 24px;
+  height: 24px;
+}
+
+.scarf .lock {
+  width: 18px;
+  height: 18px;
+  fill: #fff;
+  stroke: #fff;
+  margin-right: 2px;
+}
+
+.scarf.nope {
+  animation: nope 0.4s;
+}
+
+@keyframes nope {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.snowman-img.hop {
+  animation: hop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1), bob 2.4s ease-in-out 0.45s infinite;
+}
+
+@keyframes hop {
+  40% {
+    transform: translateY(-16px) scale(1.04);
+  }
+}
+
+/* Geschafft: Sterne nacheinander, Rekord, Teile-Reihe */
+.stars span.on {
+  animation-delay: 0.3s;
+}
+
+.stars span.on:nth-child(2) {
+  animation-delay: 0.75s;
+}
+
+.stars span.on:nth-child(3) {
+  animation-delay: 1.2s;
+}
+
+.complete-pic {
+  position: relative;
+  flex: none;
+}
+
+.record,
+.new-scarf {
+  position: absolute;
+  z-index: 1;
+  white-space: nowrap;
+  font-weight: bold;
+  border-radius: 999px;
+  animation: stickerpop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.record {
+  top: 0;
+  left: -14px;
+  transform: rotate(-10deg);
+  background: linear-gradient(#ffa04a, #ff6a2a);
+  color: #fff;
+  font-size: 17px;
+  padding: 5px 13px;
+  box-shadow: 0 3px 0 #c2471a;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+
+.new-scarf {
+  position: static;
+  margin: 8px 0 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 15px;
+  padding: 2px 12px 2px 4px;
+  box-shadow: 0 0 0 3px #ffc928, 0 3px 0 3px #d9960b;
+  animation-delay: 1.9s;
+}
+
+.new-scarf img {
+  width: 32px;
+  height: 32px;
+}
+
+@keyframes stickerpop {
+  from {
+    opacity: 0;
+    scale: 0;
+  }
+}
+
+.gold-got {
+  width: 32px;
+  height: 32px;
+  margin: -8px 0;
+  vertical-align: middle;
+}
+
+.gold-got.new {
+  animation: starpop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) 1.6s both;
+}
+
+.part-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  margin: 6px auto 0;
+  max-width: 360px;
+}
+
+.part-progress img {
+  width: 28px;
+  height: 28px;
+  opacity: 0.22;
+  filter: grayscale(1);
+}
+
+.part-progress img.got {
+  opacity: 1;
+  filter: none;
+}
+
+.part-progress img.new {
+  animation: starpop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) 1.5s both;
+}
+
+.part-caption {
+  font-size: 15px;
+  font-weight: bold;
+  color: #6a8fb8;
+  margin: 2px 0 0;
+}
+
+/* Finale-Karte: Bild links, Text rechts */
+.final-card {
+  max-width: 720px;
+}
+
+.final-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: left;
+}
+
+.final-body .snowman-img.big {
+  width: 200px;
+  flex: none;
+}
+
+.final-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.fstat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fff6d6;
+  box-shadow: inset 0 0 0 2px #f0d38a;
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-weight: bold;
+  font-size: 19px;
+}
+
+.fstat img {
+  width: 28px;
+  height: 28px;
+  margin: -4px 0 -4px -4px;
+}
+
+.final-card .flake-count {
+  font-size: 20px;
+}
+
+@media (max-width: 560px) {
+  .final-body,
+  .wardrobe-body {
+    flex-direction: column;
+    text-align: center;
+  }
+  .final-stats {
+    justify-content: center;
+  }
+  #level-list {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .card > h2 {
+    padding: 0 36px;
+  }
+}
+
+/* Handy quer: alles muss ohne Scrollen passen */
+@media (max-height: 520px) and (orientation: landscape) {
+  .map-card h2 {
+    font-size: 22px;
+  }
+  .snowman-img.small {
+    width: 62px;
+  }
+  .map-total,
+  .ward-have {
+    font-size: 15px;
+  }
+  .map-total img,
+  .ward-have img {
+    width: 22px;
+    height: 22px;
+  }
+  #level-list {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    margin: 14px 0 4px;
+  }
+  .level {
+    min-height: 112px;
+    padding: 8px 4px 6px;
+  }
+  .level .num {
+    font-size: 24px;
+  }
+  .level .name {
+    font-size: 12.5px;
+    line-height: 1.15;
+  }
+  .level .icons {
+    padding: 2px 5px;
+    margin: 4px 0;
+  }
+  .level .icons img {
+    width: 22px;
+    height: 22px;
+  }
+  .level .lstars {
+    font-size: 17px;
+  }
+  .level .lgold {
+    top: 4px;
+    left: 4px;
+    width: 22px;
+    height: 22px;
+  }
+  .level.locked::after {
+    background-position: right 6px top 6px;
+    background-size: 22px;
+  }
+  .next-tag {
+    top: -11px;
+    font-size: 11.5px;
+    padding: 2px 7px;
+  }
+  .btn {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .btn.big {
+    padding-left: 26px;
+    padding-right: 26px;
+  }
+  .wardrobe-body .snowman-img {
+    width: 110px;
+  }
+  #scarf-list {
+    gap: 9px;
+  }
+  .scarf {
+    padding: 3px 4px 5px;
+    font-size: 14px;
+  }
+  .scarf .sc-img {
+    width: 42px;
+    height: 42px;
+  }
+  .scarf .need {
+    font-size: 15px;
+  }
+  .scarf .need img {
+    width: 20px;
+    height: 20px;
+  }
+  .complete-body {
+    flex-wrap: nowrap;
+  }
+  .complete-body .snowman-img {
+    width: 120px;
+  }
+  .stars {
+    font-size: 38px;
+  }
+  .part-progress img {
+    width: 22px;
+    height: 22px;
+  }
+  .part-caption {
+    font-size: 13.5px;
+  }
+  .final-body .snowman-img.big {
+    width: 120px;
+  }
+  .final-text p {
+    font-size: 15px;
+  }
+  .fstat {
+    font-size: 16px;
+    padding: 3px 10px;
+  }
+  .final-card .flake-count {
+    font-size: 17px;
+  }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  body:not([data-screen='game']) #hud {
+    top: calc(6px + var(--safe-t));
+    right: calc(6px + var(--safe-r));
+  }
+  body:not([data-screen='game']) #hud .round {
+    width: 44px;
+    height: 44px;
+  }
+  .screen {
+    padding-top: calc(6px + var(--safe-t));
+    padding-bottom: calc(6px + var(--safe-b));
+  }
+  .card {
+    padding: 8px 16px 10px;
+  }
+  h2,
+  .map-card h2 {
+    font-size: 21px;
+    margin: 0 0 2px;
+  }
+  .row {
+    margin-top: 4px;
+  }
+  .btn {
+    margin: 3px;
+  }
+  .snowman-img.small {
+    width: 46px;
+  }
+  #level-list {
+    margin: 12px 0 2px;
+  }
+  .level {
+    min-height: 100px;
+    padding: 6px 3px 4px;
+  }
+  .level .num {
+    font-size: 21px;
+  }
+  .level .name {
+    font-size: 11.5px;
+  }
+  .wardrobe-body .snowman-img {
+    width: 96px;
+  }
+  .ward-have {
+    margin-bottom: 6px;
+  }
+  .scarf .sc-img {
+    width: 36px;
+    height: 36px;
+  }
+  .complete-body .snowman-img {
+    width: 100px;
+  }
+  .stars {
+    font-size: 32px;
+  }
+  .flake-count {
+    font-size: 18px;
+    margin: 4px 0;
+  }
+  .final-body .snowman-img.big {
+    width: 100px;
+  }
+  .final-text p {
+    font-size: 14px;
+    margin: 3px 0;
+  }
+  .final-stats {
+    margin: 4px 0;
+  }
+  .intro-card .find {
+    margin-top: 4px;
+  }
+  .part img {
+    width: 36px;
+    height: 36px;
+  }
+}
+/* === /menus === */

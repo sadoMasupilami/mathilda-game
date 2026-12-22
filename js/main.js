@@ -3,29 +3,72 @@ import { Game } from './game.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { LEVELS, PART_NAMES } from './levels.js';
-import { drawSnowman, drawPart } from './art.js';
+import { drawSnowman, drawPart, flakePath } from './art.js';
 import { setBgQuality } from './bg.js';
 import { Speech } from './speech.js';
 
 const SAVE_KEY = 'flocke-rollt-los-v1';
 const ALL_PARTS = LEVELS.flatMap((l) => l.parts.map((p) => p.id));
+const MAX_STARS = LEVELS.length * 3;
+const GOLD_TOTAL = LEVELS.length; // eine Goldflocke pro Level
+
+// Schals im Kleiderschrank: stars = nötige Sterne, gold = nötige Goldflocken
+const SCARVES = [
+  { key: 'red', name: 'Rot' },
+  { key: 'blue', name: 'Blau', stars: 3 },
+  { key: 'green', name: 'Grün', stars: 6 },
+  { key: 'purple', name: 'Lila', stars: 9 },
+  { key: 'rainbow', name: 'Regenbogen', stars: MAX_STARS },
+  { key: 'gold', name: 'Gold', gold: GOLD_TOTAL },
+];
+
+// Speicher, der nie abstürzt (gesperrte Cookies, privater Modus, voller Speicher)
+const store = {
+  get(k) {
+    try {
+      return window.localStorage.getItem(k);
+    } catch (_) {
+      return null;
+    }
+  },
+  set(k, v) {
+    try {
+      window.localStorage.setItem(k, v);
+    } catch (_) {
+      /* privater Modus – egal */
+    }
+  },
+};
 
 function loadProgress() {
-  const base = { unlocked: 1, best: {}, story: false };
+  const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  let d = {};
   try {
-    return { ...base, ...JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') };
+    d = obj(JSON.parse(store.get(SAVE_KEY) || '{}'));
   } catch (_) {
-    return base;
+    d = {};
   }
+  const look = obj(d.look);
+  const best = {};
+  for (const [id, b] of Object.entries(obj(d.best))) {
+    if (b && typeof b === 'object') best[id] = { ...b, stars: Number(b.stars) || 0, flakes: Number(b.flakes) || 0 };
+  }
+  return {
+    ...d,
+    unlocked: Math.min(LEVELS.length, Math.max(1, Math.floor(Number(d.unlocked)) || 1)),
+    best,
+    gold: obj(d.gold),
+    story: !!d.story,
+    look: { ...look, scarf: SCARVES.some((s) => s.key === look.scarf) ? look.scarf : 'red' },
+  };
 }
 const progress = loadProgress();
-const saveProgress = () => {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(progress));
-  } catch (_) {
-    /* privater Modus – egal */
-  }
-};
+const saveProgress = () => store.set(SAVE_KEY, JSON.stringify(progress));
+
+const starSum = () => LEVELS.reduce((s, l) => s + (Number(progress.best[l.id]?.stars) || 0), 0);
+const goldSum = () => LEVELS.filter((l) => progress.gold[l.id]).length;
+const scarfOpen = (sc, stars = starSum(), gold = goldSum()) => stars >= (sc.stars || 0) && gold >= (sc.gold || 0);
+const openScarves = () => SCARVES.filter((sc) => scarfOpen(sc)).map((sc) => sc.key);
 
 const $ = (s) => document.querySelector(s);
 const body = document.body;
@@ -33,7 +76,7 @@ const body = document.body;
 // ---------------------------------------------------------------------------
 // Bilder für die Menüs (werden mit denselben Zeichenfunktionen erzeugt)
 // ---------------------------------------------------------------------------
-function snowmanImage(parts, scale = 1.7) {
+function snowmanImage(parts, scale = 1.7, scarf = progress.look.scarf) {
   const w = 220;
   const h = 290;
   const cv = document.createElement('canvas');
@@ -47,23 +90,79 @@ function snowmanImage(parts, scale = 1.7) {
   c.fill();
   c.translate(w / 2 - 6, h - 26 - 24 * scale);
   c.scale(scale, scale);
-  drawSnowman(c, { parts: new Set(parts), look: 0.35, t: 0.4, lean: 0, wob: 0, roll: 0.5 });
+  drawSnowman(c, { parts: new Set(parts), look: 0.35, t: 0.4, lean: 0, wob: 0, roll: 0.5, scarf });
   return cv.toDataURL('image/png');
 }
 
 const partCache = {};
-function partImage(id) {
-  if (!partCache[id]) {
+function partImage(id, scarf = progress.look.scarf) {
+  const key = id === 'schal' ? `schal-${scarf}` : id;
+  if (!partCache[key]) {
     const cv = document.createElement('canvas');
     cv.width = 112;
     cv.height = 112;
     const c = cv.getContext('2d');
     c.scale(2, 2);
-    drawPart(c, id, 28, 28, 1.05);
-    partCache[id] = cv.toDataURL('image/png');
+    drawPart(c, id, 28, 28, 1.05, scarf);
+    partCache[key] = cv.toDataURL('image/png');
   }
-  return partCache[id];
+  return partCache[key];
 }
+
+// Großes Schal-Bild für den Kleiderschrank (füllt das Bild besser aus als partImage)
+const scarfCache = {};
+function scarfImage(key = progress.look.scarf) {
+  if (!scarfCache[key]) {
+    const cv = document.createElement('canvas');
+    cv.width = 112;
+    cv.height = 112;
+    const c = cv.getContext('2d');
+    c.scale(2, 2);
+    drawPart(c, 'schal', 26.5, 24.5, 1.4, key);
+    scarfCache[key] = cv.toDataURL('image/png');
+  }
+  return scarfCache[key];
+}
+
+// Goldene Schneeflocke (got=false: nur ein Schatten)
+const goldCache = {};
+function goldImage(got = true) {
+  const key = got ? 'on' : 'off';
+  if (!goldCache[key]) {
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const c = cv.getContext('2d');
+    c.scale(2, 2);
+    if (got) {
+      const g = c.createRadialGradient(16, 16, 2, 16, 16, 16);
+      g.addColorStop(0, 'rgba(255,230,120,0.9)');
+      g.addColorStop(1, 'rgba(255,215,80,0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, 32, 32);
+    }
+    flakePath(c, 16, 16, 12, Math.PI / 6);
+    c.lineCap = 'round';
+    if (got) {
+      c.strokeStyle = '#e09a00';
+      c.lineWidth = 4.2;
+      c.stroke();
+      c.strokeStyle = '#fff1a0';
+      c.lineWidth = 1.7;
+      c.stroke();
+    } else {
+      // noch nicht gefunden: nur ein dunkler, durchsichtiger Schatten
+      c.strokeStyle = 'rgba(20,35,70,0.3)';
+      c.lineWidth = 3.4;
+      c.stroke();
+    }
+    goldCache[key] = cv.toDataURL('image/png');
+  }
+  return goldCache[key];
+}
+
+const LOCK_SVG =
+  '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke-width="2.6" /></svg>';
 
 // ---------------------------------------------------------------------------
 // Spiel aufsetzen
@@ -80,6 +179,13 @@ const ui = {
 const game = new Game(canvas, input, sound, ui);
 window.__flocke = game; // praktisch zum Testen
 
+// Gewählten Schal ans Spiel geben (Objekt behalten, falls das Spiel es schon hat)
+function applyLook() {
+  if (!game.look) game.look = { scarf: 'red' };
+  game.look.scarf = progress.look.scarf;
+}
+applyLook();
+
 let currentLevel = 0;
 
 function setTouch(on) {
@@ -94,15 +200,40 @@ window.addEventListener('pointerdown', (e) => {
 });
 
 const screens = [...document.querySelectorAll('.screen')];
+const MENU_SCREENS = ['title', 'story', 'map', 'wardrobe'];
 function show(id) {
   for (const s of screens) s.classList.toggle('visible', s.id === id);
   body.dataset.screen = id ? id.replace('scr-', '') : 'game';
+  stopCelebration();
+  // Musik: im Pausenmenü anhalten, sonst passend zum Bildschirm
+  sound.setPaused?.(id === 'scr-pause');
+  if (MENU_SCREENS.includes(body.dataset.screen)) sound.setTheme?.('menu');
+  else if (body.dataset.screen === 'intro' || body.dataset.screen === 'game') sound.setTheme?.(LEVELS[currentLevel].theme);
+}
+
+// Verzögerte Jubel-Effekte (Sterne, Rekord) – beim Bildschirmwechsel abbrechen
+let celebrateTimers = [];
+function later(ms, fn) {
+  celebrateTimers.push(setTimeout(fn, ms));
+}
+function stopCelebration() {
+  for (const t of celebrateTimers) clearTimeout(t);
+  celebrateTimers = [];
 }
 
 function updateMuteUI() {
   body.classList.toggle('muted', sound.muted);
 }
 updateMuteUI();
+
+// Musik an/aus (getrennt vom Ton-Knopf). Ohne passende Ton-Funktion bleibt der Knopf weg.
+function updateMusicUI() {
+  const b = $('#btn-music');
+  b.hidden = typeof sound.setMusicOn !== 'function';
+  b.textContent = `♪ Musik: ${sound.musicOn === false ? 'aus' : 'an'}`;
+  b.classList.toggle('off', sound.musicOn === false);
+}
+updateMusicUI();
 
 // Ton freischalten beim ersten Antippen / Tastendruck
 const unlock = () => {
@@ -125,16 +256,32 @@ function showTitle() {
 }
 
 function showMap() {
+  // Kopf: Flocke mit allen bisher gefundenen Teilen + Sterne/Goldflocken gesamt
+  const found = LEVELS.filter((l) => progress.best[l.id]).flatMap((l) => l.parts.map((p) => p.id));
+  $('#map-snowman').src = snowmanImage(found, 1.6);
+  $('#map-stars').innerHTML = `<b class="st" aria-label="Sterne:">★</b> ${starSum()} von ${MAX_STARS}`;
+  $('#map-gold').innerHTML = `<img src="${goldImage(true)}" alt="Goldflocken:"> ${goldSum()} von ${GOLD_TOTAL}`;
+  $('#wardrobe-ico').src = scarfImage();
+  $('#btn-wardrobe .new-dot').hidden = openScarves().length <= (Number(progress.scarvesSeen) || 1);
+  // Nächstes Level, das noch nie geschafft wurde: „Hier weiter!“
+  const nextIdx = LEVELS.findIndex((l, i) => i < progress.unlocked && !progress.best[l.id]);
+
   const list = $('#level-list');
   list.innerHTML = '';
   LEVELS.forEach((lvl, i) => {
     const locked = i + 1 > progress.unlocked;
     const best = progress.best[lvl.id];
+    const gold = !!progress.gold[lvl.id];
     const btn = document.createElement('button');
-    btn.className = `level theme-${lvl.theme}${locked ? ' locked' : ''}`;
-    btn.setAttribute('aria-label', `Level ${lvl.id}: ${lvl.name}${locked ? ' (noch gesperrt)' : ''}`);
+    btn.className = `level theme-${lvl.theme}${locked ? ' locked' : ''}${i === nextIdx ? ' next' : ''}`;
+    btn.setAttribute(
+      'aria-label',
+      `Level ${lvl.id}: ${lvl.name}${locked ? ' (noch gesperrt)' : ''}${gold ? ', Goldflocke gefunden' : ''}`
+    );
     const stars = best ? best.stars : 0;
     btn.innerHTML = `
+      ${i === nextIdx ? '<span class="next-tag">Hier weiter!</span>' : ''}
+      ${locked ? '' : `<img class="lgold${gold ? '' : ' off'}" src="${goldImage(gold)}" alt="">`}
       <div class="num">${lvl.id}</div>
       <div class="name">${lvl.name}</div>
       <div class="icons">${lvl.parts.map((p) => `<img src="${partImage(p.id)}" alt="${PART_NAMES[p.id]}">`).join('')}</div>
@@ -151,6 +298,60 @@ function showMap() {
   });
   game.setMenuScene(Math.min(progress.unlocked, LEVELS.length) - 1);
   show('scr-map');
+}
+
+// ---------------------------------------------------------------------------
+// Kleiderschrank: Schal-Farben, freigeschaltet durch Sterne und Goldflocken
+// ---------------------------------------------------------------------------
+function showWardrobe() {
+  const stars = starSum();
+  const gold = goldSum();
+  $('#ward-have').innerHTML =
+    `<span><b class="st">★</b> ${stars}</span>` + `<span><img src="${goldImage(true)}" alt="Goldflocken:"> ${gold}</span>`;
+  $('#wardrobe-snowman').src = snowmanImage(ALL_PARTS, 1.6);
+  const list = $('#scarf-list');
+  list.innerHTML = '';
+  for (const sc of SCARVES) {
+    const open = scarfOpen(sc, stars, gold);
+    const btn = document.createElement('button');
+    btn.className = `scarf${open ? '' : ' locked'}${progress.look.scarf === sc.key ? ' chosen' : ''}`;
+    btn.dataset.scarf = sc.key;
+    const need = sc.gold
+      ? `<img src="${goldImage(true)}" alt="Goldflocken:">${sc.gold}`
+      : `<b class="st" aria-label="Sterne:">★</b>${sc.stars}`;
+    btn.setAttribute('aria-label', `Schal ${sc.name}${open ? '' : ' (noch gesperrt)'}`);
+    btn.innerHTML = `
+      <img class="sc-img" src="${scarfImage(sc.key)}" alt="">
+      <span class="sc-name">${sc.name}</span>
+      ${open ? '' : `<span class="need">${LOCK_SVG}${need}</span>`}`;
+    btn.addEventListener('click', () => {
+      if (!open) {
+        sound.sfx('deny');
+        btn.classList.remove('nope');
+        void btn.offsetWidth; // Wackel-Animation neu starten
+        btn.classList.add('nope');
+        return;
+      }
+      sound.sfx('pop');
+      chooseScarf(sc.key);
+    });
+    list.appendChild(btn);
+  }
+  progress.scarvesSeen = openScarves().length;
+  saveProgress();
+  show('scr-wardrobe');
+}
+
+function chooseScarf(key) {
+  progress.look.scarf = key;
+  saveProgress();
+  applyLook();
+  for (const b of document.querySelectorAll('#scarf-list .scarf')) b.classList.toggle('chosen', b.dataset.scarf === key);
+  const img = $('#wardrobe-snowman');
+  img.src = snowmanImage(ALL_PARTS, 1.6);
+  img.classList.remove('hop');
+  void img.offsetWidth;
+  img.classList.add('hop');
 }
 
 function showIntro(i) {
@@ -173,7 +374,10 @@ function startLevel(i) {
 }
 
 function showPause() {
-  if (game.pause()) show('scr-pause');
+  if (game.pause()) {
+    updateMusicUI();
+    show('scr-pause');
+  }
 }
 
 function resume() {
@@ -183,28 +387,82 @@ function resume() {
 
 function onLevelComplete(stats) {
   const lvl = LEVELS[stats.level];
+  const scarvesBefore = openScarves();
   progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, stats.level + 2));
+  const played = !!progress.best[lvl.id];
   const prev = progress.best[lvl.id] || { stars: 0, flakes: 0 };
   progress.best[lvl.id] = { stars: Math.max(prev.stars, stats.stars), flakes: Math.max(prev.flakes, stats.flakes) };
+  const newGold = !!stats.gold && !progress.gold[lvl.id];
+  if (stats.gold) progress.gold[lvl.id] = true;
   saveProgress();
 
   if (stats.level === LEVELS.length - 1) {
-    const total = LEVELS.reduce((s, l) => s + (progress.best[l.id]?.flakes || 0), 0);
-    $('#final-snowman').src = snowmanImage(ALL_PARTS, 1.75);
-    $('#final-flakes').textContent = `Du hast insgesamt ${total} Schneeflocken gesammelt!`;
-    setTimeout(() => show('scr-final'), 150);
+    showFinale();
     return;
   }
   $('#complete-snowman').src = snowmanImage(stats.parts, 1.6);
   $('#complete-stars').innerHTML = [1, 2, 3].map((n) => `<span class="${n <= stats.stars ? 'on' : ''}">★</span>`).join('');
-  $('#complete-flakes').textContent = `❄ ${stats.flakes} von ${stats.total} Schneeflocken`;
+  $('#complete-flakes').innerHTML =
+    `❄ ${stats.flakes} von ${stats.total} Schneeflocken` +
+    (stats.gold ? ` <img class="gold-got${newGold ? ' new' : ''}" src="${goldImage(true)}" alt="und die Goldflocke">` : '');
   const msgs = {
     1: 'Super! Sammle mehr Schneeflocken für mehr Sterne.',
     2: 'Toll gemacht! Fast alle Flocken!',
     3: 'Wahnsinn! Alle Sterne!',
   };
-  $('#complete-msg').textContent = msgs[stats.stars];
-  setTimeout(() => show('scr-complete'), 150);
+  $('#complete-msg').textContent = msgs[stats.stars] || msgs[1];
+
+  // Alle Teile von Flocke: gefundene hell, neue hüpfen hinein
+  const have = new Set(stats.parts);
+  const fresh = new Set(lvl.parts.map((p) => p.id));
+  $('#complete-parts').innerHTML = ALL_PARTS.map(
+    (id) =>
+      `<img class="${have.has(id) ? (fresh.has(id) ? 'got new' : 'got') : ''}" src="${partImage(id)}" alt="${
+        have.has(id) ? PART_NAMES[id] : ''
+      }">`
+  ).join('');
+  const nParts = ALL_PARTS.filter((id) => have.has(id)).length;
+  $('#complete-parts-txt').textContent = `Flocke hat schon ${nParts} von ${ALL_PARTS.length} Teilen!`;
+
+  // Neuer Rekord (nur wenn das Level schon einmal geschafft wurde)
+  const record = played && (stats.stars > prev.stars || stats.flakes > prev.flakes);
+  const rec = $('#complete-record');
+  rec.hidden = !record;
+  const starT = (n) => 300 + (n - 1) * 450; // passt zu den CSS-Verzögerungen der Sterne
+  const recT = starT(stats.stars) + 450;
+  rec.style.animationDelay = `${recT / 1000}s`;
+
+  // Neuer Schal freigeschaltet?
+  const newScarf = openScarves().filter((k) => !scarvesBefore.includes(k)).pop();
+  const ns = $('#complete-scarf');
+  ns.hidden = !newScarf;
+  if (newScarf) ns.querySelector('img').src = scarfImage(newScarf);
+
+  setTimeout(() => {
+    show('scr-complete');
+    sound.duck?.(2.5);
+    for (let n = 1; n <= stats.stars; n++) later(starT(n), () => sound.sfx('star', n));
+    if (record) later(recT, () => sound.sfx('record'));
+  }, 150);
+}
+
+// Finale nach dem letzten Level: erst das große Fest im Spiel, dann die Abschlusskarte
+function showFinale() {
+  const stars = starSum();
+  const gold = goldSum();
+  $('#final-snowman').src = snowmanImage(ALL_PARTS, 1.75);
+  $('#final-stars').innerHTML = `<b class="st">★</b> ${stars} von ${MAX_STARS} Sternen`;
+  $('#final-gold').innerHTML = `<img src="${goldImage(true)}" alt=""> Goldflocken: ${gold} von ${GOLD_TOTAL}`;
+  let msg = `Schaffst du alle ${MAX_STARS} Sterne?`;
+  if (stars >= MAX_STARS && gold >= GOLD_TOTAL) msg = 'Alles gefunden! Du bist ein echter Schneemann-Meister!';
+  else if (stars >= MAX_STARS) msg = 'Alle Sterne! Findest du auch alle Goldflocken?';
+  $('#final-flakes').textContent = msg;
+  if (typeof game.startFinale === 'function') {
+    body.dataset.screen = 'finale'; // Spiel-Knöpfe ausblenden, Ton-Knopf bleibt
+    game.startFinale(() => show('scr-final'));
+  } else {
+    setTimeout(() => show('scr-final'), 150);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -230,6 +488,14 @@ document.addEventListener('click', (e) => {
       break;
     case 'map':
       showMap();
+      break;
+    case 'wardrobe':
+      showWardrobe();
+      break;
+    case 'music':
+      sound.unlock();
+      sound.setMusicOn?.(sound.musicOn === false);
+      updateMusicUI();
       break;
     case 'title':
       showTitle();
