@@ -59,7 +59,20 @@ export class Player {
     this.blinkT = 2;
     this.blink = false;
     this.happy = 0;
-    this.state = 'play'; // play | melt | sink | exit
+    // nur Optik: Quetschen/Strecken, Leerlauf-Späße, Wackeln, Sorgen
+    this.sq = 0;
+    this.sqV = 0;
+    this.idleT = 0;
+    this.act = null;
+    this.actN = 0;
+    this.idleSay = null;
+    this.teeter = 0;
+    this.teeterDir = 1;
+    this.worry = 0;
+    this.cheer = 0;
+    this.pg = true;
+    this.pvy = 0;
+    this.state = 'play'; // play | melt | sink | exit | finale
     this.stateT = 0;
     this.alpha = 1;
     this.events = [];
@@ -337,8 +350,30 @@ export class Player {
     this.wobV += 120;
   }
 
-  /** Animationswerte (läuft jedes Bild, unabhängig von der Physik). */
-  animate(dt) {
+  /** Kleine Spielerei abspielen (Leerlauf, Freude über ein Teil, Finale). */
+  playAct(name, idle = false) {
+    const DUR = { look: 1.8, hop: 0.6, shiver: 1.2, wave: 1.8, hat: 1.3, sweep: 1.8 };
+    this.act = { name, t: 0, dur: DUR[name] || 1.5, idle };
+    if (name === 'shiver') this.idleSay = 'Brrr!';
+    if (name === 'hop' && this.onGround && this.support === 'ground' && Math.abs(this.vx) < 10) {
+      this.vy = -300;
+      this.onGround = false;
+      this.support = null;
+      this.springing = true;
+    }
+  }
+
+  /** Was Flocke im Leerlauf machen kann – hängt von seinen Teilen ab. */
+  idleActs() {
+    const has = (id) => this.parts.has(id);
+    return ['look', has('armR') && 'wave', 'hop', has('hut') && 'hat', 'shiver', has('besen') && 'sweep'].filter(Boolean);
+  }
+
+  /**
+   * Animationswerte (läuft jedes Bild, unabhängig von der Physik).
+   * w: Welt (für Kanten und Feuer), busy: gerade wird eine Taste gedrückt.
+   */
+  animate(dt, w = null, busy = false) {
     const tLean = this.state === 'play' ? clamp(this.vx / PHYS.MAX, -1.3, 1.3) * 0.13 : 0;
     this.leanV += (tLean - this.lean) * 140 * dt;
     this.leanV *= Math.exp(-9 * dt);
@@ -346,7 +381,67 @@ export class Player {
     this.wobV += -this.wob * 320 * dt;
     this.wobV *= Math.exp(-8 * dt);
     this.wob = clamp(this.wob + this.wobV * dt, -9, 12);
-    this.look = approach(this.look, this.facing * 0.85, dt * 5);
+
+    // Quetschen beim Landen, Strecken beim Abspringen (Trampolin, Krähe, Sprung)
+    if (this.onGround && !this.pg && this.pvy > 250) this.sqV -= Math.min(this.pvy, 1300) * 0.0052;
+    else if (this.vy < -250 && this.pvy > -150) this.sqV += Math.min(4.8, -this.vy * 0.004);
+    this.pg = this.onGround;
+    this.pvy = this.vy;
+    this.sqV += -this.sq * 600 * dt;
+    this.sqV *= Math.exp(-14 * dt);
+    this.sq = clamp(this.sq + this.sqV * dt, -0.28, 0.22);
+
+    // An einer Kante stehen: wackeln
+    let tt = 0;
+    if (w && this.state === 'play' && this.onGround && this.support === 'ground' && Math.abs(this.vx) < 20) {
+      const d = PHYS.R * 0.7;
+      const r = !w.ground.sample(this.x + d);
+      const l = !w.ground.sample(this.x - d);
+      if (r !== l) {
+        tt = 1;
+        this.teeterDir = r ? 1 : -1;
+      }
+    }
+    this.teeter = approach(this.teeter, tt, dt * 6);
+    // Feuer in der Nähe: Flocke macht sich Sorgen
+    let wt = 0;
+    if (w && this.state === 'play') {
+      for (const f of w.fires) if (Math.abs(this.x - f.x) < 130 && Math.abs(this.y - f.y) < 170) wt = 1;
+    }
+    this.worry = approach(this.worry, wt, dt * 4);
+
+    // Leerlauf: nach 3 s alle 2,5 s eine kleine Spielerei
+    const idle = this.state === 'play' && !busy && Math.abs(this.vx) < 60 && this.stun <= 0;
+    if (idle) {
+      const before = this.idleT;
+      this.idleT += dt;
+      const k = Math.floor((this.idleT - 3) / 2.5);
+      if (this.idleT >= 3 && (before < 3 || k !== Math.floor((before - 3) / 2.5))) {
+        const list = this.idleActs();
+        this.playAct(list[this.actN++ % list.length], true);
+      }
+    } else {
+      this.idleT = 0;
+      this.actN = 0;
+    }
+    let lookT = this.teeter > 0.3 ? this.teeterDir * 0.85 : this.facing * 0.85;
+    this.wave = 0;
+    this.hatLift = 0;
+    this.sweep = 0;
+    this.shiver = 0;
+    const a = this.act;
+    if (a && a.idle && !idle) this.act = null;
+    else if (a) {
+      a.t += dt;
+      const env = clamp(Math.min(a.t / 0.2, (a.dur - a.t) / 0.25), 0, 1);
+      if (a.name === 'look') lookT = Math.sin(a.t * 3.6) * 0.9;
+      else if (a.name === 'shiver') this.shiver = env;
+      else if (a.name === 'wave') this.wave = env;
+      else if (a.name === 'hat') this.hatLift = Math.sin(Math.PI * clamp(a.t / a.dur, 0, 1));
+      else if (a.name === 'sweep') this.sweep = Math.sin(a.t * 12) * 0.3 * env;
+      if (a.t >= a.dur) this.act = null;
+    }
+    this.look = approach(this.look, lookT, dt * 5);
     const speedF = Math.min(1, Math.abs(this.vx) / PHYS.MAX);
     const swingT = this.onGround ? Math.sin(performance.now() / 90) * 0.18 * speedF : -0.45;
     this.armSwing += (swingT - this.armSwing) * Math.min(1, dt * 10);
@@ -358,7 +453,8 @@ export class Player {
     this.happy = Math.max(0, this.happy - dt);
   }
 
-  draw(ctx, t) {
+  /** style: Aussehen aus game.look, z. B. { scarf: 'blue' }. */
+  draw(ctx, t, style = null) {
     if (this.alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha *= this.alpha;
@@ -369,11 +465,25 @@ export class Player {
       ctx.translate(0, PHYS.R);
       ctx.scale(1 + k * 0.6, 1 - k * 0.82);
       ctx.translate(0, -PHYS.R);
+    } else if (this.sq) {
+      // Quetschen & Strecken, Drehpunkt unten an der Kugel
+      ctx.translate(0, PHYS.R);
+      ctx.scale(1 - this.sq * 0.6, 1 + this.sq);
+      ctx.translate(0, -PHYS.R);
     }
+    if (this.shiver) ctx.translate(Math.sin(t * 55) * 1.4 * this.shiver, 0);
+    const tl = this.teeter ? this.teeter * this.teeterDir * (0.05 + 0.05 * Math.sin(t * 9)) : 0;
     drawSnowman(ctx, {
+      scarf: (style && style.scarf) || 'red',
+      teeter: this.teeter,
+      worry: this.worry,
+      wave: this.wave,
+      cheer: this.cheer,
+      hatLift: this.hatLift,
+      sweep: this.sweep,
       parts: this.parts,
       roll: this.roll,
-      lean: this.lean,
+      lean: this.lean + tl,
       wob: this.wob,
       look: this.look,
       t,

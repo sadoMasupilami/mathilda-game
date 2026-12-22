@@ -19,6 +19,21 @@ export const PART_NAMES = {
   besen: 'Besen',
 };
 
+// Was Flocke sagt, wenn er ein Teil wiederfindet
+export const PART_QUOTES = {
+  bauch: 'Mein Bauch! Schön rund!',
+  kopf: 'Juhu, ich hab wieder einen Kopf!',
+  augen: 'Ich kann wieder sehen!',
+  nase: 'Meine Nase! Riecht nach Keksen!',
+  mund: 'Hihi, jetzt kann ich lachen!',
+  knoepfe: 'Knöpfe dran – schick!',
+  schal: 'Ah, schön kuschelig!',
+  armL: 'Ein Arm! Fehlt nur noch einer.',
+  armR: 'Zwei Arme! Winke, winke!',
+  hut: 'Sehr elegant, oder?',
+  besen: 'Jetzt fege ich den Schnee weg!',
+};
+
 // Flocken-Muster
 const row = (x, n, dx = 50, h = 40) => ({ row: [x, n, dx, h] });
 const arc = (x1, x2, n, peak = 120) => ({ arc: [x1, x2, n, peak] });

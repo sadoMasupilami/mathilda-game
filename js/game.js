@@ -1,12 +1,13 @@
 // Das eigentliche Spiel: Spielschleife, Regeln, Kamera und Zeichnen.
 import { World } from './world.js';
 import { Player, PHYS } from './player.js';
-import { LEVELS, PART_NAMES } from './levels.js';
+import { LEVELS, PART_NAMES, PART_QUOTES } from './levels.js';
 import * as A from './art.js';
 import { buildBackground, drawBackground } from './bg.js';
 import { clamp, TAU, dist2 } from './util.js';
 
 const STEP = 1 / 120;
+const FLY_T = 0.75; // so lange fliegt ein gefundenes Teil in sein HUD-Fach
 const FONT = 'ui-rounded, "SF Pro Rounded", "Nunito", "Trebuchet MS", "Segoe UI", sans-serif';
 
 const GROUND_STYLES = {
@@ -44,6 +45,17 @@ export class Game {
     this.cam = { x: 0, y: 0 };
     this.isTouch = false;
     this.fade = 0;
+    // Flocke: Aussehen, Spielgefühl (Trefferpause, Wackeln), Sprechblase
+    this.look = { scarf: 'red' };
+    this.hitstop = 0;
+    this.shake = 0;
+    this.flyers = [];
+    this.slotPop = [];
+    this.starPop = [0, 0, 0];
+    this.bannerQ = [];
+    this.say = null;
+    this.fin = null;
+    this.motionMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     this.resize();
     this.setMenuScene(0);
   }
@@ -120,6 +132,9 @@ export class Game {
     this.input.clear();
     this.updateCamera(0, true);
     this.initSnow();
+    this.resetJuice();
+    this.sound.setTheme?.(def.theme);
+    this.sound.sfx('jingle');
     this.showBanner(`Level ${def.id}: ${def.name}`, 2.8);
   }
 
@@ -153,8 +168,11 @@ export class Game {
     return this.world.parts.every((p) => p.got);
   }
 
-  showBanner(text, dur = 2.4, icon = null) {
-    this.banner = { text, t: 0, dur, icon };
+  /** queue: warten, bis das aktuelle Banner fertig ist (z. B. Stern nach Teil). */
+  showBanner(text, dur = 2.4, icon = null, queue = false) {
+    const b = { text, t: 0, dur, icon };
+    if (queue && this.banner && this.banner.t < this.banner.dur - 0.6) this.bannerQ.push(b);
+    else this.banner = b;
   }
 
   // ---------------------------------------------------------------------
@@ -172,9 +190,18 @@ export class Game {
       this.updateSnow(dt, 0);
       return;
     }
+    if (this.state === 'finale') {
+      this.updateFinale(dt);
+      return;
+    }
     if (this.state === 'paused' || this.state === 'complete') {
       this.updateSnow(dt, 0);
       return;
+    }
+    if (this.hitstop > 0) {
+      // kurze Trefferpause: Physik steht, Animationen laufen weiter
+      this.hitstop -= dt;
+      this.acc = -dt;
     }
     this.acc += dt;
     let steps = 0;
@@ -186,7 +213,8 @@ export class Game {
     if (steps >= 10) this.acc = 0;
 
     const p = this.player;
-    p.animate(dt);
+    p.animate(dt, this.world, this.input.left || this.input.right || this.input.jumpHeld);
+    this.updateJuice(dt);
     const camX0 = this.cam.x;
     this.updateCamera(dt);
     this.updateSnow(dt, this.cam.x - camX0);
@@ -240,6 +268,7 @@ export class Game {
           this.sound.sfx('land');
           this.puffs(p.x, p.y + PHYS.R - 2, 8, 90);
         }
+        if (e.impact > 900) this.addShake(4);
       }
     }
     p.events.length = 0;
@@ -273,8 +302,13 @@ export class Game {
       if (!f.got && hitCircles(circles, f.x, f.y, 14)) {
         f.got = true;
         this.flakesGot++;
-        this.sound.sfx('flake');
+        // Flocken-Kette: schnell hintereinander -> Ton steigt
+        this.combo = this.levelT - this.lastFlakeT < 0.45 ? this.combo + 1 : 0;
+        this.lastFlakeT = this.levelT;
+        this.flakePop = 1;
+        this.sound.sfx('flake', Math.min(this.combo, 7));
         this.sparkle(f.x, f.y, 7, '#bfe6ff');
+        this.checkStars();
       }
     }
     for (const pt of w.parts) {
@@ -334,6 +368,7 @@ export class Game {
         c.dir = Math.sign(c.vx);
         p.bounce(PHYS.STOMP_V);
         this.sound.sfx('stomp');
+        this.addShake(3);
         this.puffs(cx, cy, 10, 120, '#3a3e4f');
         this.floatText('Krah!', cx, cy - 40);
       } else if (p.inv <= 0 && hitCircles(circles, cx, cy, 15)) {
@@ -405,14 +440,436 @@ export class Game {
     const p = this.player;
     pt.got = true;
     p.parts.add(pt.id);
-    p.happy = 1.6;
-    p.wobV -= 160;
+    p.happy = 2.2;
+    p.wobV -= 220;
     this.sound.sfx('part');
     this.sparkle(pt.x, pt.y, 26, '#fff3a8');
     this.sparkle(pt.x, pt.y, 14, '#bfe6ff');
+    // großer Moment: kurz anhalten, Ring an der Stelle am Körper, Hüpfer, Spruch
+    this.hitstop = 0.22;
+    this.addShake(3);
+    const [ax, ay] = this.partAnchor(pt.id);
+    const bx = p.x + (pt.id === 'nase' && p.look < 0 ? -ax : ax);
+    const by = p.y + ay;
+    this.particles.push({ x: bx, y: by, vx: 0, vy: 0, g: 0, life: 0.55, max: 0.55, size: 10, grow: 46, color: '#fff3a8', kind: 'ring' });
+    this.particles.push({ x: bx, y: by, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, size: 70, color: 'rgba(255,250,210,0.9)', kind: 'flash' });
+    this.sparkle(bx, by, 18, '#fff3a8');
+    if (p.onGround) {
+      p.vy = -380;
+      p.onGround = false;
+      p.support = null;
+      p.springing = true;
+    }
+    const react = { armR: 'wave', hut: 'hat', besen: 'sweep' }[pt.id];
+    if (react) p.playAct(react);
+    const quote = PART_QUOTES[pt.id];
+    if (quote) this.say = { text: quote, t: -0.3, dur: 2.6 };
+    // Teil fliegt in sein Fach oben im HUD
+    this.flyers.push({ id: pt.id, slot: this.world.parts.indexOf(pt), sx: pt.x - this.cam.x, sy: pt.y - this.cam.y, t: 0 });
     const left = this.world.parts.filter((q) => !q.got).length;
     const extra = left === 0 ? ' Jetzt ab ins Iglu!' : '';
     this.showBanner(`${PART_NAMES[pt.id]} gefunden!${extra}`, 3, pt.id);
+  }
+
+  /** Stelle am Körper, an der ein Teil sitzt (relativ zur Mitte der unteren Kugel). */
+  partAnchor(id) {
+    const p = this.player;
+    const mid = p.parts.has('bauch');
+    const hy = mid ? -61 : -31;
+    const A0 = {
+      bauch: [0, -35],
+      kopf: [0, hy],
+      augen: [0, hy - 4],
+      nase: [8, hy],
+      mund: [0, hy + 5],
+      knoepfe: [0, -35],
+      schal: [0, hy + 13],
+      armL: [-30, -42],
+      armR: [30, -46],
+      hut: [0, hy - 22],
+      besen: [34, -56],
+    };
+    return A0[id] || [0, -30];
+  }
+
+  // ---------------------------------------------------------------------
+  // Flocke: Spielgefühl (Trefferpause, Wackeln, Sterne), Sprechblase, Finale
+  // ---------------------------------------------------------------------
+  resetJuice() {
+    this.stopFinaleInput();
+    this.fin = null;
+    this.hitstop = 0;
+    this.shake = 0;
+    this.flyers = [];
+    this.slotPop = this.world.parts.map(() => 0);
+    this.starPop = [0, 0, 0];
+    this.bannerQ = [];
+    this.say = null;
+    this.combo = 0;
+    this.lastFlakeT = -9;
+    this.flakePop = 0;
+    this.lastStars = this.starsFor(0, this.flakesTotal);
+  }
+
+  /** Bildschirm wackeln lassen (nicht bei „Bewegung reduzieren“). */
+  addShake(a) {
+    if (this.motionMQ && this.motionMQ.matches) return;
+    this.shake = Math.max(this.shake || 0, a);
+  }
+
+  starsFor(got, total) {
+    const r = total ? got / total : 1;
+    return 1 + (r >= 0.5 ? 1 : 0) + (r >= 0.9 ? 1 : 0);
+  }
+
+  checkStars() {
+    const st = this.starsFor(this.flakesGot, this.flakesTotal);
+    if (st <= this.lastStars) return;
+    this.lastStars = st;
+    this.starPop[st - 1] = 1;
+    this.sound.sfx('star', st);
+    this.showBanner(st >= 3 ? 'Alle Sterne! Super!' : 'Neuer Stern!', 2, 'star', true);
+  }
+
+  /** Läuft jedes Bild (auch in der Trefferpause). */
+  updateJuice(dt) {
+    this.shake = this.shake > 0.05 ? this.shake * Math.exp(-dt * 12) : 0;
+    this.flakePop = Math.max(0, (this.flakePop || 0) - dt * 5);
+    for (let i = 0; i < 3; i++) this.starPop[i] = Math.max(0, this.starPop[i] - dt * 1.6);
+    for (let i = 0; i < this.slotPop.length; i++) this.slotPop[i] = Math.max(0, this.slotPop[i] - dt);
+    for (let i = this.flyers.length - 1; i >= 0; i--) {
+      const f = this.flyers[i];
+      f.t += dt;
+      if (f.t >= FLY_T) {
+        this.flyers.splice(i, 1);
+        this.slotPop[f.slot] = 0.35;
+        this.sound.sfx('pop');
+      }
+    }
+    if (this.say) {
+      this.say.t += dt;
+      if (this.say.t > this.say.dur) this.say = null;
+    }
+    if (!this.banner && this.bannerQ.length) this.banner = this.bannerQ.shift();
+    const p = this.player;
+    if (!p || p.state !== 'play' || this.state !== 'play') return;
+    if (p.idleSay) {
+      this.floatText(p.idleSay, p.x - 30, p.topY() - 20);
+      p.idleSay = null;
+    }
+    if (p.act && p.act.name === 'sweep' && Math.random() < dt * 14) this.puffs(p.x + 52, p.y + 8, 2, 70);
+    for (const fi of this.world.fires) {
+      if (!fi.warned && Math.abs(p.x - fi.x) < 110 && Math.abs(p.y - fi.y) < 170) {
+        fi.warned = true;
+        this.floatText('Puh, heiß!', p.x, p.topY() - 30);
+      }
+    }
+  }
+
+  /** Feuerwerk-Rakete platzt. */
+  firework(x, y, quiet) {
+    const pal = ['#ff6b6b', '#ffd93b', '#6bd88a', '#5ab0ff', '#c58bff', '#ff9ad5'];
+    const c1 = pal[Math.floor(Math.random() * pal.length)];
+    const c2 = pal[Math.floor(Math.random() * pal.length)];
+    for (let i = 0; i < 44; i++) {
+      const a = (i / 44) * TAU + Math.random() * 0.12;
+      const sp = (i % 2 ? 230 : 150) + Math.random() * 80;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        g: 55,
+        drag: 1.5,
+        life: 1.4,
+        max: 1.4,
+        size: 4 + Math.random() * 4,
+        color: i % 3 ? c1 : c2,
+        kind: 'spark',
+      });
+    }
+    this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, size: 130, color: 'rgba(255,250,220,0.9)', kind: 'flash' });
+    this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0.55, max: 0.55, size: 8, grow: 110, color: c1, kind: 'ring' });
+    if (!quiet) this.sound.sfx('firework');
+  }
+
+  /** Großes Finale nach dem letzten Level (Vertrag 5). onDone() kommt nach ~6 s oder beim Antippen. */
+  startFinale(onDone) {
+    const w = this.world;
+    const ex = w.exit;
+    const all = LEVELS.flatMap((l) => l.parts.map((q) => q.id));
+    for (const q of w.parts) q.got = true;
+    this.player = new Player(all);
+    const p = this.player;
+    this.placePlayer(ex.x - 115);
+    p.state = 'finale';
+    p.happy = 99;
+    p.look = 0.3;
+    this.resetJuice();
+    this.state = 'finale';
+    this.acc = 0;
+    this.banner = null;
+    for (const s of w.signs) s.show = 0;
+    const fin = { t: 0, onDone, done: false, hop: 0.9, fw: 0.3, act: 0.2, n: 0, gy: p.y, rockets: [], said: false };
+    fin.skip = (e) => {
+      if (this.fin !== fin || fin.done || this.state !== 'finale' || fin.t < 1.5) return;
+      if (e.type === 'keydown' && !['Enter', 'NumpadEnter', 'Space', 'Escape'].includes(e.code)) return;
+      // nach dem Loslassen kurz warten, damit derselbe Tipp keinen Knopf auf der nächsten Seite trifft
+      if (e.type === 'pointerup') setTimeout(() => this.fin === fin && this.endFinale(), 150);
+      else this.endFinale();
+    };
+    this.fin = fin;
+    window.addEventListener('pointerup', fin.skip);
+    window.addEventListener('keydown', fin.skip);
+    this.cam.x = clamp(p.x - this.W * 0.5, 0, Math.max(0, w.length - this.W));
+    const lim = this.camLimits();
+    this.cam.y = clamp(p.y - this.H * 0.62, lim.min, lim.max);
+    this.fade = 1;
+    this.fadeDir = -1;
+    this.showBanner('Hurra! Flocke ist wieder ganz!', 5.4);
+    this.sound.duck?.(6.5);
+    this.sound.sfx('fanfare');
+    this.sparkle(p.x, p.y - 50, 30, '#fff3a8');
+  }
+
+  updateFinale(dt) {
+    const f = this.fin;
+    const p = this.player;
+    if (!f || !p) return;
+    f.t += dt;
+    // vor Freude hüpfen
+    if (p.onGround) {
+      f.hop -= dt;
+      if (f.hop <= 0) {
+        f.hop = 1.2;
+        p.vy = -420;
+        p.onGround = false;
+      }
+    } else {
+      p.vy += PHYS.GRAV * dt;
+      p.y += p.vy * dt;
+      if (p.y >= f.gy) {
+        p.y = f.gy;
+        p.vy = 0;
+        p.onGround = true;
+        this.puffs(p.x, p.y + PHYS.R - 2, 6, 80);
+      }
+    }
+    p.cheer += ((p.onGround ? 0 : 1) - p.cheer) * Math.min(1, dt * 10);
+    f.act -= dt;
+    if (f.act <= 0) {
+      f.act = 1.9;
+      p.playAct(['wave', 'hat', 'wave', 'sweep'][f.n++ % 4]);
+    }
+    p.facing = Math.sin(f.t * 1.2 + 0.6) >= 0 ? 1 : -1;
+    p.animate(dt, null, true);
+    // Raketen steigen auf und platzen
+    f.fw -= dt;
+    if (f.fw <= 0) {
+      f.fw = f.done ? 1.1 : 0.45;
+      const rx = this.cam.x + this.W * (0.12 + Math.random() * 0.76);
+      const gy = this.world.ground.heightAt(rx);
+      f.rockets.push({
+        x: rx,
+        y: Math.min(gy ?? Infinity, this.cam.y + this.H + 10),
+        ty: this.cam.y + this.H * (0.08 + Math.random() * 0.3),
+        vy: -720 - Math.random() * 160,
+      });
+    }
+    for (let i = f.rockets.length - 1; i >= 0; i--) {
+      const r = f.rockets[i];
+      r.y += r.vy * dt;
+      this.particles.push({ x: r.x + (Math.random() - 0.5) * 3, y: r.y, vx: (Math.random() - 0.5) * 24, vy: 40, g: 0, life: 0.22, max: 0.22, size: 2.4, color: '#fff3c0', kind: 'dot' });
+      if (r.y <= r.ty) {
+        f.rockets.splice(i, 1);
+        this.firework(r.x, r.ty, f.done);
+      }
+    }
+    if (!f.said && f.t > 2.2) {
+      f.said = true;
+      this.say = { text: 'Danke fürs Helfen! Juhu!', t: 0, dur: 3 };
+    }
+    this.updateParticles(dt);
+    this.updateSnow(dt, 0);
+    this.updateJuice(dt);
+    if (this.banner) {
+      this.banner.t += dt;
+      if (this.banner.t > this.banner.dur) this.banner = null;
+    }
+    if (this.fadeDir) {
+      this.fade = clamp(this.fade + this.fadeDir * dt * 2.2, 0, 1);
+      if (this.fade === 0 && this.fadeDir < 0) this.fadeDir = 0;
+    }
+    if (!f.done && f.t > 6.2) this.endFinale();
+  }
+
+  endFinale() {
+    const f = this.fin;
+    if (!f || f.done) return;
+    f.done = true;
+    this.stopFinaleInput();
+    this.banner = null;
+    this.say = null;
+    const cb = f.onDone;
+    f.onDone = null;
+    if (cb) cb();
+  }
+
+  stopFinaleInput() {
+    const f = this.fin;
+    if (f && f.skip) {
+      window.removeEventListener('pointerup', f.skip);
+      window.removeEventListener('keydown', f.skip);
+      f.skip = null;
+    }
+  }
+
+  /** Bildschirm-Position von HUD-Fach i (für fliegende Teile). */
+  slotPos(i) {
+    const k = this.uiK || 1;
+    const sf = this.safe || {};
+    return { x: 12 + (sf.l || 0) + (20 + i * 46) * k, y: 12 + (sf.t || 0) + 30 * k, k };
+  }
+
+  /** Fünfzackiger Stern (wie auf dem Geschafft-Bildschirm). */
+  star5(ctx, x, y, r, fill, stroke = null) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 ? r * 0.47 : r;
+      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+  }
+
+  /** Fliegende Teile, Flockes Sprech- und Denkblase, Hinweis im Finale (Bildschirm-Koordinaten). */
+  drawJuice(ctx) {
+    const k = this.uiK || 1;
+    const scarf = this.look && this.look.scarf;
+    for (const f of this.flyers) {
+      // erst kurz hochhüpfen, dann ins Fach sausen
+      const u = clamp(f.t / FLY_T, 0, 1);
+      const e = u * u * (3 - 2 * u);
+      const to = this.slotPos(f.slot);
+      const x = f.sx + (to.x - f.sx) * e;
+      const y = f.sy + (to.y - f.sy) * u * u - 60 * Math.sin(Math.PI * u);
+      const s = 1.25 + (0.78 * to.k - 1.25) * e;
+      A.glow(ctx, x, y, 46 * s, 'rgba(255,245,180,0.9)', 1 - u * 0.5);
+      A.drawPart(ctx, f.id, x, y, s, scarf);
+    }
+    const p = this.player;
+    if (!p || p.alpha <= 0) return;
+    if (this.say && this.say.t > 0) {
+      const sy = this.say;
+      const a = clamp(Math.min(sy.t / 0.15, (sy.dur - sy.t) / 0.3), 0, 1);
+      const pop = sy.t < 0.25 ? 0.7 + 0.3 * Math.sin((sy.t / 0.25) * Math.PI * 0.5) * 1.06 : 1;
+      this.drawBubble(ctx, sy.text, null, a, pop, k);
+    } else if (
+      this.state === 'play' &&
+      p.state === 'play' &&
+      p.idleT > 6 &&
+      this.world.parts.some((q) => !q.got) &&
+      !this.world.signs.some((s) => s.show > 0.3)
+    ) {
+      // Denkblase: Welches Teil fehlt noch? (das nächste)
+      let best = null;
+      for (const q of this.world.parts) if (!q.got && (!best || Math.abs(q.x - p.x) < Math.abs(best.x - p.x))) best = q;
+      this.drawBubble(ctx, null, best.id, clamp((p.idleT - 6) / 0.4, 0, 1), 1, k);
+    }
+    const f = this.fin;
+    if (this.state === 'finale' && f && !f.done && f.t > 1.5) {
+      const sf = this.safe || {};
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (f.t - 1.5) / 0.5) * (0.75 + 0.25 * Math.sin(this.t * 4));
+      ctx.font = `bold ${Math.round(16 * k)}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(30,45,95,0.9)';
+      const txt = this.isTouch ? 'Tippen zum Weitermachen' : 'Leertaste zum Weitermachen';
+      const ty = this.H - 26 * k - (sf.b || 0);
+      ctx.strokeText(txt, this.W / 2, ty);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(txt, this.W / 2, ty);
+      ctx.restore();
+    }
+  }
+
+  /** Blase über Flocke: Sprechblase (text) oder Denkblase (Teil + „?“). */
+  drawBubble(ctx, text, partId, a, pop, k) {
+    const p = this.player;
+    const sf = this.safe || {};
+    const think = !text;
+    ctx.save();
+    ctx.font = `bold 17px ${FONT}`;
+    const w = think ? 76 : ctx.measureText(text).width + 28;
+    const h = think ? 46 : 38;
+    const px = p.x - this.cam.x;
+    const top = p.topY() - this.cam.y;
+    const hudB = Math.max(12 + (sf.t || 0) + 60 * k, this.hudBottom || 0);
+    const minY = (this.banner ? hudB + 12 + 56 * k : hudB) + 8;
+    const cx = clamp(px + (think ? 34 * k : 0), (w * k) / 2 + 8 + (sf.l || 0), this.W - (w * k) / 2 - 8 - (sf.r || 0));
+    const cy = Math.max(minY, top - (think ? 30 : 18) * k - h * k) + (h * k) / 2;
+    ctx.globalAlpha = a;
+    ctx.translate(cx, cy);
+    ctx.scale(k * pop, k * pop);
+    const tx = clamp((px - cx) / (k * pop), -w / 2 + 14, w / 2 - 14);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#7aa3d6';
+    ctx.fillStyle = 'rgba(255,255,255,0.97)';
+    if (think) {
+      // Wolke aus Kreisen, dazu kleine Bläschen zum Kopf hin
+      const blobs = [[-22, 2, 16], [0, -8, 19], [22, 1, 16], [-8, 10, 14], [12, 11, 14]];
+      for (const [bx, by, r] of blobs) {
+        A.circle(ctx, bx, by, r);
+        ctx.stroke();
+      }
+      for (const [bx, by, r] of blobs) {
+        A.circle(ctx, bx, by, r);
+        ctx.fill();
+      }
+      const dy = (top - cy) / (k * pop);
+      for (const [f, r] of [[0.45, 5], [0.75, 3.5]]) {
+        A.circle(ctx, tx * f * 0.6 - 8 * f, h / 2 + (dy - h / 2) * f, r);
+        ctx.fill();
+        ctx.stroke();
+      }
+      A.drawPart(ctx, partId, -8, 2, 0.6, this.look && this.look.scarf);
+      ctx.fillStyle = '#3a6fb8';
+      ctx.font = `bold 22px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', 22, 2);
+    } else {
+      A.rr(ctx, -w / 2, -h / 2, w, h, 16);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(tx - 8, h / 2 - 1);
+      ctx.lineTo(tx, h / 2 + 11);
+      ctx.lineTo(tx + 8, h / 2 - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(tx - 8, h / 2);
+      ctx.lineTo(tx, h / 2 + 11);
+      ctx.lineTo(tx + 8, h / 2);
+      ctx.stroke();
+      ctx.fillStyle = '#244a78';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 0, 1);
+    }
+    ctx.restore();
   }
 
   kill(type, cause = '') {
@@ -653,6 +1110,7 @@ export class Game {
               ic.demo = false;
               this.floatText('Klirr!', ic.x, gy - 50);
             }
+            if (Math.abs(p.x - ic.x) < 300) this.addShake(5);
           }
           break;
         }
@@ -803,7 +1261,7 @@ export class Game {
   }
 
   floatText(text, x, y) {
-    this.particles.push({ x, y, vx: 0, vy: -40, g: 0, life: 1.3, max: 1.3, size: 22, color: '#ffffff', kind: 'text', text });
+    this.particles.push({ x, y, vx: 0, vy: -40, g: 0, life: 1.3, max: 1.3, size: Math.round(22 * (this.uiK || 1)), color: '#ffffff', kind: 'text', text });
   }
 
   updateParticles(dt) {
@@ -821,6 +1279,10 @@ export class Game {
       if (q.kind === 'confetti') {
         q.vx *= Math.exp(-dt * 1.5);
         q.rot += dt * 8;
+      }
+      if (q.drag) {
+        q.vx *= Math.exp(-dt * q.drag);
+        q.vy *= Math.exp(-dt * q.drag);
       }
       if (q.rot !== undefined) q.rot += dt * 4;
     }
@@ -865,7 +1327,8 @@ export class Game {
     this.drawSnow(ctx, false);
 
     ctx.save();
-    ctx.translate(-cam.x, -cam.y);
+    const sh = this.shake || 0;
+    ctx.translate(-cam.x + (hash(t * 61) - 0.5) * 2 * sh, -cam.y + (hash(t * 67) - 0.5) * 2 * sh);
     const x0 = cam.x;
     const x1 = cam.x + W;
     const w = this.world;
@@ -915,7 +1378,7 @@ export class Game {
       if (entering) this.enterIgloo(ctx, p);
       else this.drawIceReflection(ctx, p, t);
       this.drawShadow(ctx, p);
-      p.draw(ctx, t);
+      p.draw(ctx, t, this.look);
       if (entering) ctx.restore();
     }
     this.drawParticles(ctx);
@@ -927,6 +1390,7 @@ export class Game {
       this.drawArrow(ctx);
       this.drawHUD(ctx);
       this.drawBanner(ctx);
+      this.drawJuice(ctx);
     }
     if (this.fade > 0) {
       ctx.fillStyle = `rgba(255,255,255,${this.fade.toFixed(3)})`;
@@ -1439,6 +1903,15 @@ export class Game {
           ctx.fillRect(-q.size / 2, -q.size / 4, q.size, q.size / 2);
           ctx.restore();
           break;
+        case 'ring':
+          ctx.strokeStyle = q.color;
+          ctx.lineWidth = 1 + 4 * a;
+          A.circle(ctx, q.x, q.y, q.size + (1 - a) * q.grow);
+          ctx.stroke();
+          break;
+        case 'flash':
+          A.glow(ctx, q.x, q.y, q.size * (0.6 + 0.4 * (1 - a)), q.color, 1);
+          break;
         case 'text':
           ctx.font = `bold ${q.size}px ${FONT}`;
           ctx.textAlign = 'center';
@@ -1561,52 +2034,118 @@ export class Game {
   }
 
   drawHUD(ctx) {
+    if (this.state === 'finale') return;
     const w = this.world;
     const parts = w.parts;
     const slotW = 46;
-    const panelW = 22 + parts.length * slotW + 118;
-    const x = 12;
-    const y = 12;
+    const panelW = parts.length * slotW + 152;
+    const k = this.uiK || 1;
+    const sf = this.safe || {};
     ctx.save();
-    A.rr(ctx, x, y, panelW, 60, 18);
+    ctx.translate(12 + (sf.l || 0), 12 + (sf.t || 0));
+    ctx.scale(k, k);
+    A.rr(ctx, 0, 0, panelW, 60, 18);
     ctx.fillStyle = 'rgba(255,255,255,0.82)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(70,110,160,0.35)';
     ctx.lineWidth = 2;
     ctx.stroke();
     parts.forEach((pt, i) => {
-      const cx = x + 32 + i * slotW;
-      const cy = y + 30;
-      ctx.fillStyle = pt.got ? '#fff6d6' : '#e3ecf7';
-      A.circle(ctx, cx, cy, 21);
-      ctx.fill();
-      ctx.strokeStyle = pt.got ? '#f0b429' : 'rgba(110,140,180,0.5)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      // erst „gefunden“, wenn das fliegende Teil angekommen ist
+      const got = pt.got && !this.flyers.some((f) => f.slot === i);
+      const sp = this.slotPop[i] || 0;
+      const pop = sp > 0 ? 1 + 0.3 * Math.sin(Math.PI * (1 - sp / 0.35)) : 1;
       ctx.save();
-      if (!pt.got) ctx.globalAlpha = 0.22;
-      A.drawPart(ctx, pt.id, cx, cy, 0.78);
-      ctx.restore();
-      if (pt.got) {
+      ctx.translate(20 + i * slotW, 30);
+      ctx.scale(pop, pop);
+      A.circle(ctx, 0, 0, 21);
+      if (got) {
+        ctx.fillStyle = '#fff6d6';
+        ctx.fill();
+        ctx.strokeStyle = '#f0b429';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        A.drawPart(ctx, pt.id, 0, 0, 0.78, this.look && this.look.scarf);
         ctx.fillStyle = '#3fbf6a';
-        A.circle(ctx, cx + 14, cy + 14, 7);
+        A.circle(ctx, 14, 14, 7);
         ctx.fill();
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(cx + 10.5, cy + 14);
-        ctx.lineTo(cx + 13.5, cy + 17);
-        ctx.lineTo(cx + 18, cy + 11);
+        ctx.moveTo(10.5, 14);
+        ctx.lineTo(13.5, 17);
+        ctx.lineTo(18, 11);
         ctx.stroke();
+      } else {
+        // fehlt noch: dunkleres Fach, gestrichelt, Teil halb durchsichtig, „?“
+        ctx.fillStyle = '#c9d8ec';
+        ctx.fill();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(80,115,170,0.8)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.55;
+        A.drawPart(ctx, pt.id, 0, 0, 0.78, this.look && this.look.scarf);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#6f93c4';
+        A.circle(ctx, 14, 14, 7.5);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 12px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', 14, 14.5);
       }
+      ctx.restore();
     });
-    const fx = x + 22 + parts.length * slotW + 18;
-    A.drawFlake(ctx, fx, y + 30, 11, this.t * 0.5);
-    ctx.font = `bold 21px ${FONT}`;
+    // Flocken: Zahl (hüpft beim Sammeln) und Balken mit den Stern-Marken
+    const fx = parts.length * slotW + 34;
+    A.drawFlake(ctx, fx, 22, 10, this.t * 0.5);
+    ctx.save();
+    ctx.translate(fx + 16, 23);
+    const fp = 1 + 0.3 * (this.flakePop || 0);
+    ctx.scale(fp, fp);
+    ctx.font = `bold 20px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#2d5a8a';
-    ctx.fillText(`${this.flakesGot}/${this.flakesTotal}`, fx + 17, y + 31);
+    ctx.fillText(`${this.flakesGot}/${this.flakesTotal}`, 0, 0);
+    ctx.restore();
+    const bx = fx - 10;
+    const bw = 112;
+    const by = 38;
+    const bh = 10;
+    const r = this.flakesTotal ? this.flakesGot / this.flakesTotal : 1;
+    ctx.save();
+    A.rr(ctx, bx, by, bw, bh, bh / 2);
+    ctx.fillStyle = '#e3ecf7';
+    ctx.fill();
+    ctx.clip();
+    const bg = ctx.createLinearGradient(0, by, 0, by + bh);
+    bg.addColorStop(0, '#b6e3ff');
+    bg.addColorStop(1, '#5fb4ef');
+    ctx.fillStyle = bg;
+    ctx.fillRect(bx, by, bw * clamp(r, 0, 1), bh);
+    ctx.restore();
+    A.rr(ctx, bx, by, bw, bh, bh / 2);
+    ctx.strokeStyle = 'rgba(80,115,170,0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    [0.5, 0.9].forEach((th, j) => {
+      const on = r >= th;
+      const sp = this.starPop[j + 1] || 0;
+      const sx = bx + bw * th;
+      const sy = by + bh / 2;
+      if (sp > 0) A.glow(ctx, sx, sy, 26, 'rgba(255,225,120,0.95)', sp);
+      ctx.save();
+      ctx.translate(sx, sy);
+      const sc = 1 + 0.8 * Math.sin(Math.PI * sp) * sp;
+      ctx.scale(sc, sc);
+      ctx.rotate(sp * 1.2);
+      this.star5(ctx, 0, 0, 9.5, on ? '#ffc928' : '#d3deec', on ? '#d48a00' : 'rgba(110,140,180,0.75)');
+      ctx.restore();
+    });
     ctx.restore();
   }
 
@@ -1622,12 +2161,16 @@ export class Game {
     ctx.font = `bold 24px ${FONT}`;
     const tw = ctx.measureText(b.text).width;
     const iconW = b.icon ? 48 : 0;
-    const bw = Math.min(this.W - 24, tw + 48 + iconW);
+    const uk = this.uiK || 1;
+    const sf = this.safe || {};
+    const bw = Math.min((this.W - 24 - (sf.l || 0) - (sf.r || 0)) / uk, tw + 48 + iconW);
     const bh = 56;
-    const cx = this.W / 2;
-    const cy = 112;
+    const cx = this.W / 2 + ((sf.l || 0) - (sf.r || 0)) / 2;
+    // unter dem HUD-Feld (und unter den Knöpfen oben rechts)
+    const hudB = Math.max(12 + (sf.t || 0) + 60 * uk, this.hudBottom || 0);
+    const cy = hudB + 12 + (bh / 2) * uk;
     ctx.translate(cx, cy);
-    ctx.scale(s, s);
+    ctx.scale(s * uk, s * uk);
     A.rr(ctx, -bw / 2, -bh / 2, bw, bh, 20);
     const g = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
     g.addColorStop(0, '#5aa2e6');
@@ -1641,7 +2184,8 @@ export class Game {
       ctx.fillStyle = 'rgba(255,255,255,0.95)';
       A.circle(ctx, -bw / 2 + 34, 0, 20);
       ctx.fill();
-      A.drawPart(ctx, b.icon, -bw / 2 + 34, 0, 0.72);
+      if (b.icon === 'star') this.star5(ctx, -bw / 2 + 34, 1, 14, '#ffc928', '#d48a00');
+      else A.drawPart(ctx, b.icon, -bw / 2 + 34, 0, 0.72, this.look && this.look.scarf);
     }
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';

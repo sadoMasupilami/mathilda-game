@@ -238,15 +238,57 @@ export function broom(ctx, x, y, ang, len) {
   ctx.restore();
 }
 
-export function scarfWrap(ctx, x, y, w, h, tilt = 0) {
+// Schal-Farben für die Kleiderkammer. Der Schlüssel wird im Spielstand gespeichert.
+export const SCARF_COLORS = {
+  red: { name: 'Rot', main: '#d63a3a', stripe: '#ffffff' },
+  blue: { name: 'Blau', main: '#3d7fd9', stripe: '#ffffff' },
+  green: { name: 'Grün', main: '#2fa35a', stripe: '#ffffff' },
+  purple: { name: 'Lila', main: '#8e55d6', stripe: '#ffffff' },
+  gold: { name: 'Gold', main: '#e9ad24', stripe: '#fff4bf', shiny: true },
+  rainbow: { name: 'Regenbogen', main: '#ff6b6b', stripe: 'rgba(255,255,255,0.75)', rainbow: true },
+};
+const scarfOf = (key) => SCARF_COLORS[key] || SCARF_COLORS.red;
+const rainbowCol = (h) => `hsl(${Math.round(((h % 360) + 360) % 360)},88%,60%)`;
+
+/** Kleines Funkeln (4 Zacken), z. B. auf dem goldenen Schal. */
+function twinkle(ctx, x, y, r, a) {
+  if (a <= 0.02) return;
+  ctx.save();
+  ctx.globalAlpha *= a;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = (i * Math.PI) / 4;
+    const rr2 = i % 2 ? r * 0.28 : r;
+    ctx.lineTo(x + Math.cos(ang) * rr2, y + Math.sin(ang) * rr2);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function scarfWrap(ctx, x, y, w, h, tilt = 0, key = 'red', t = 0) {
+  const sc = scarfOf(key);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(tilt);
   rr(ctx, -w / 2, -h / 2, w, h, h / 2);
-  ctx.fillStyle = '#d63a3a';
+  if (sc.rainbow) {
+    const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, rainbowCol(t * 90 + i * 55));
+    ctx.fillStyle = g;
+  } else if (sc.shiny) {
+    const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    g.addColorStop(0, '#ffe58a');
+    g.addColorStop(0.5, '#e9ad24');
+    g.addColorStop(1, '#b97a10');
+    ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = sc.main;
+  }
   ctx.fill();
   ctx.clip();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = sc.stripe;
   for (let i = -3; i <= 3; i++) {
     ctx.save();
     ctx.translate(i * 9, 0);
@@ -254,12 +296,23 @@ export function scarfWrap(ctx, x, y, w, h, tilt = 0) {
     ctx.fillRect(-1.6, -h, 3.2, h * 2);
     ctx.restore();
   }
+  if (sc.shiny) {
+    // Glanzlicht wandert über den Schal
+    const gx = (((t * 0.6) % 1.5) - 0.25) * w - w / 2;
+    ctx.save();
+    ctx.translate(gx, 0);
+    ctx.rotate(0.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fillRect(-2.5, -h, 5, h * 2);
+    ctx.restore();
+  }
   ctx.fillStyle = 'rgba(0,0,0,0.12)';
   ctx.fillRect(-w / 2, h * 0.15, w, h);
   ctx.restore();
 }
 
-export function scarfTail(ctx, x, y, dir, t, speedF, len = 28) {
+export function scarfTail(ctx, x, y, dir, t, speedF, len = 28, key = 'red') {
+  const sc = scarfOf(key);
   const pts = [];
   for (let i = 0; i <= 8; i++) {
     const s = i / 8;
@@ -270,20 +323,36 @@ export function scarfTail(ctx, x, y, dir, t, speedF, len = 28) {
   }
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
+  ctx.lineWidth = 7;
+  let endCol = sc.shiny ? '#e9ad24' : sc.main;
+  if (sc.rainbow) {
+    // jedes Stück eine andere Farbe, die Farben wandern langsam
+    ctx.lineCap = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      endCol = rainbowCol(t * 90 + i * 40);
+      ctx.strokeStyle = endCol;
+      ctx.beginPath();
+      ctx.moveTo(pts[i - 1][0], pts[i - 1][1]);
+      ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  }
   ctx.beginPath();
   pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
-  ctx.strokeStyle = '#d63a3a';
-  ctx.lineWidth = 7;
-  ctx.stroke();
+  if (!sc.rainbow) {
+    ctx.strokeStyle = endCol;
+    ctx.stroke();
+  }
   ctx.setLineDash([3, 5]);
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = sc.stripe;
   ctx.stroke();
   ctx.setLineDash([]);
   // Fransen
   const [ex, ey] = pts[pts.length - 1];
   const [px2, py2] = pts[pts.length - 2];
   const a = Math.atan2(ey - py2, ex - px2);
-  ctx.strokeStyle = '#d63a3a';
+  ctx.strokeStyle = endCol;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   for (let i = -1; i <= 1; i++) {
@@ -293,11 +362,115 @@ export function scarfTail(ctx, x, y, dir, t, speedF, len = 28) {
     ctx.lineTo(ex + nx + Math.cos(a) * 5, ey + ny + Math.sin(a) * 5);
   }
   ctx.stroke();
+  if (sc.shiny) twinkle(ctx, ex + Math.cos(a) * 7, ey + Math.sin(a) * 7, 5.5, Math.max(0, Math.sin(t * 4)));
+}
+
+/** Gesicht ohne Kohle-Augen: kleine Schnee-Grübchen und rosa Bäckchen. */
+function dimpleFace(ctx, fx, ey, sc, o, mouth, oMouth, worry) {
+  const ink = (a) => `rgba(80,115,170,${a})`;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.fillStyle = 'rgba(255,140,160,0.38)';
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(fx + s * 11 * sc, ey + 6 * sc, 3.6 * sc, 2.2 * sc, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.strokeStyle = ink(0.8);
+  ctx.lineWidth = 2 * sc;
+  if (o.hurt) {
+    ctx.beginPath();
+    for (const ex of [fx - 6 * sc, fx + 6 * sc]) {
+      const d = 2.3 * sc;
+      ctx.moveTo(ex - d, ey - d);
+      ctx.lineTo(ex + d, ey + d);
+      ctx.moveTo(ex + d, ey - d);
+      ctx.lineTo(ex - d, ey + d);
+    }
+    ctx.stroke();
+  } else if (o.happy) {
+    ctx.lineWidth = 2.2 * sc;
+    ctx.beginPath();
+    for (const ex of [fx - 6 * sc, fx + 6 * sc]) {
+      const r = 2.8 * sc;
+      ctx.moveTo(ex + r * Math.cos(Math.PI * 1.1), ey + 1.5 * sc + r * Math.sin(Math.PI * 1.1));
+      ctx.arc(ex, ey + 1.5 * sc, r, Math.PI * 1.1, Math.PI * 1.9);
+    }
+    ctx.stroke();
+  } else if (o.blink) {
+    ctx.beginPath();
+    ctx.moveTo(fx - 9 * sc, ey);
+    ctx.lineTo(fx - 3 * sc, ey);
+    ctx.moveTo(fx + 3 * sc, ey);
+    ctx.lineTo(fx + 9 * sc, ey);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = ink(0.55);
+    for (const ex of [fx - 6 * sc, fx + 6 * sc]) {
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 2.6 * sc, 3.6 * sc, 0, 0, TAU);
+      ctx.fill();
+    }
+  }
+  if (worry > 0.3) {
+    ctx.strokeStyle = ink(0.75 * Math.min(1, worry));
+    ctx.lineWidth = 1.8 * sc;
+    ctx.beginPath();
+    for (const s of [-1, 1]) {
+      ctx.moveTo(fx + s * 9.5 * sc, ey - 5 * sc);
+      ctx.lineTo(fx + s * 3 * sc, ey - 8 * sc);
+    }
+    ctx.stroke();
+  }
+  if (mouth) {
+    ctx.strokeStyle = ink(0.55);
+    ctx.lineWidth = 1.8 * sc;
+    ctx.beginPath();
+    if (oMouth) {
+      ctx.ellipse(fx, ey + 8.5 * sc, 2 * sc, 2.6 * sc, 0, 0, TAU);
+    } else if (worry > 0.5) {
+      ctx.moveTo(fx - 4.5 * sc, ey + 9 * sc);
+      ctx.quadraticCurveTo(fx - 2.2 * sc, ey + 7 * sc, fx, ey + 9 * sc);
+      ctx.quadraticCurveTo(fx + 2.2 * sc, ey + 11 * sc, fx + 4.5 * sc, ey + 9 * sc);
+    } else {
+      ctx.arc(fx, ey + 5 * sc, 3.6 * sc, Math.PI * 0.2, Math.PI * 0.8);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Schweißtropfen (zu nah am Feuer). */
+function sweatDrops(ctx, x, y, side, t, a) {
+  ctx.save();
+  for (let i = 0; i < 2; i++) {
+    const ph = (t * 1.3 + i * 0.5) % 1;
+    const s = i ? -1 : 1;
+    const dx = x + s * (side + ph * 4);
+    const dy = y + ph * 13;
+    ctx.globalAlpha = a * (1 - ph * 0.8);
+    ctx.fillStyle = '#7fcbff';
+    ctx.strokeStyle = 'rgba(40,110,185,0.7)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(dx - 2.4, dy);
+    ctx.lineTo(dx, dy - 6);
+    ctx.lineTo(dx + 2.4, dy);
+    ctx.arc(dx, dy + 0.4, 2.5, -0.1, Math.PI + 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    circle(ctx, dx - 0.8, dy, 0.8);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 /**
  * Zeichnet den Schneemann. (0,0) = Mitte der untersten Kugel.
- * o: { parts:Set, roll, lean, wob, look, t, speed, air, blink, happy, hurt, armSwing }
+ * o: { parts:Set, roll, lean, wob, look, t, speed, air, blink, happy, hurt, armSwing,
+ *      scarf (Schlüssel aus SCARF_COLORS), teeter, worry, wave, cheer, hatLift, sweep (je 0..1) }
  */
 export function drawSnowman(ctx, o) {
   const R = 24;
@@ -310,6 +483,13 @@ export function drawSnowman(ctx, o) {
   const lean = o.lean ?? 0;
   const speedF = Math.min(1, Math.abs(o.speed || 0) / 320);
   const dir = look >= 0 ? 1 : -1;
+  const scarf = o.scarf || 'red';
+  const teeter = o.teeter || 0; // wackelt an einer Kante
+  const worry = o.worry || 0; // besorgt (Feuer in der Nähe)
+  const wave = o.wave || 0; // rechter Arm winkt
+  const cheer = o.cheer || 0; // beide Arme hoch
+  const hatLift = o.hatLift || 0; // Hut lüften
+  const oMouth = o.hurt || o.air === 'up' || teeter > 0.5;
 
   const pivotY = -R + 3;
   const mid = has('bauch');
@@ -327,22 +507,47 @@ export function drawSnowman(ctx, o) {
   if (mid) {
     const armY = midC - 2;
     const sw = o.armSwing || 0;
-    const aR = -0.35 - sw;
+    const aR0 = -0.35 - sw;
+    let aR = aR0;
+    let aL = Math.PI + 0.35 + sw;
+    if (teeter) {
+      // mit den Armen rudern
+      aR += (-0.5 + Math.sin(t * 18) * 0.6) * teeter;
+      aL += (0.5 + Math.sin(t * 18 + 1.7) * 0.6) * teeter;
+    }
+    if (wave) aR += (-0.95 + Math.sin(t * 10) * 0.5 - aR) * wave;
+    if (cheer) {
+      aR += (-1.15 + Math.sin(t * 9) * 0.2 - aR) * cheer;
+      aL += (Math.PI + 1.15 - Math.sin(t * 9 + 1) * 0.2 - aL) * cheer;
+    }
     const handX = MR - 4 + Math.cos(aR) * 29;
     const handY = armY + Math.sin(aR) * 29;
-    if (has('besen')) broom(ctx, handX - 7, handY - 26, 1.28, 82);
-    if (has('armL')) branch(ctx, -MR + 4, armY, Math.PI + 0.35 + sw, 30, 4);
+    if (has('besen')) {
+      // Besen dreht sich mit der Hand (Fegen, Winken)
+      const sa = (o.sweep || 0) + (aR - aR0) * 0.9;
+      const c = Math.cos(sa);
+      const s = Math.sin(sa);
+      broom(ctx, handX - 7 * c + 26 * s, handY - 7 * s - 26 * c, 1.28 + sa, 82);
+    }
+    if (has('armL')) branch(ctx, -MR + 4, armY, aL, 30, 4);
     if (has('armR')) branch(ctx, MR - 4, armY, aR, 30, 4);
   }
   ctx.restore();
 
   // 2) unterste Kugel (rollt)
   snowBall(ctx, 0, 0, R, o.roll || 0);
+  if (!mid && !head) {
+    // nur die Kugel: Gesicht dreht sich nicht mit
+    if (!has('augen')) dimpleFace(ctx, look * 6, -6, 1, o, true, oMouth, worry);
+    if (worry > 0.2) sweatDrops(ctx, 0, -14, R + 1, t, worry);
+  }
 
   // 3) Oberkörper
   enter();
   if (mid) {
     snowBall(ctx, 0, midC, MR, 1.7, true);
+    if (!head && !has('augen')) dimpleFace(ctx, look * 5, midC - 4, 0.9, o, true, oMouth, worry);
+    if (!head && worry > 0.2) sweatDrops(ctx, 0, midC - 8, MR + 1, t, worry);
     if (has('knoepfe')) {
       const bx = look * 3.5;
       coal(ctx, bx, midC - 6, 2.4, 1);
@@ -352,14 +557,28 @@ export function drawSnowman(ctx, o) {
   }
   if (head) {
     const neckY = mid ? midC - MR + 3 : headC + HR - 2;
-    if (has('schal')) scarfTail(ctx, -dir * 4 + look * 2, neckY + 2, dir, t, speedF);
+    if (has('schal')) scarfTail(ctx, -dir * 4 + look * 2, neckY + 2, dir, t, speedF, 28, scarf);
     snowBall(ctx, 0, headC, HR, 0.4, false);
-    if (has('schal')) scarfWrap(ctx, look * 1.5, neckY, HR * 2 + 7, 8.5, -lean * 0.3);
+    if (has('schal')) scarfWrap(ctx, look * 1.5, neckY, HR * 2 + 7, 8.5, -lean * 0.3, scarf, t);
 
     const fx = look * 5;
+    if (!has('augen')) dimpleFace(ctx, fx, headC - 4, 0.8, o, !has('mund'), oMouth, worry);
+    if (worry > 0.2) sweatDrops(ctx, 0, headC - 7, HR + 1, t, worry);
     // Augen
     if (has('augen')) {
       const ey = headC - 4;
+      if (worry > 0.3 && !o.hurt) {
+        // besorgte Augenbrauen
+        ctx.strokeStyle = '#25232b';
+        ctx.lineWidth = 1.7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (const s of [-1, 1]) {
+          ctx.moveTo(fx + s * 8.5, ey - 4.5);
+          ctx.lineTo(fx + s * 2.5, ey - 7.5);
+        }
+        ctx.stroke();
+      }
       if (o.hurt) {
         ctx.strokeStyle = '#25232b';
         ctx.lineWidth = 2;
@@ -398,8 +617,11 @@ export function drawSnowman(ctx, o) {
     }
     // Mund
     if (has('mund')) {
-      if (o.hurt || o.air === 'up') {
+      if (oMouth) {
         coal(ctx, fx, headC + 5, 2.2, 0.5);
+      } else if (worry > 0.5) {
+        // wackeliger Mund
+        for (let i = 0; i < 5; i++) coal(ctx, fx - 6 + i * 3, headC + 4 + (i % 2 ? -1.1 : 1.1), 1.2, i);
       } else {
         for (let i = 0; i < 5; i++) {
           const a = Math.PI * (0.22 + 0.14 * i);
@@ -413,13 +635,15 @@ export function drawSnowman(ctx, o) {
       carrot(ctx, fx, headC - 0.5, 17 * k, 3.4, dir, 0.08);
     }
     // Hut
-    if (has('hut')) topHat(ctx, look * 1.5, headC - HR + 4, 27, -0.1 * look - lean * 0.4);
+    if (has('hut')) {
+      topHat(ctx, look * 1.5 + hatLift * 3, headC - HR + 4 - hatLift * 10, 27, -0.1 * look - lean * 0.4 - hatLift * 0.45);
+    }
   }
   ctx.restore();
 }
 
 /** Ein einzelnes Teil, z. B. als Sammel-Objekt oder im HUD. s=1 ≈ 40px. */
-export function drawPart(ctx, id, x, y, s = 1) {
+export function drawPart(ctx, id, x, y, s = 1, scarfKey = 'red') {
   switch (id) {
     case 'bauch':
       snowBall(ctx, x, y, 17 * s, 0.6);
@@ -446,11 +670,22 @@ export function drawPart(ctx, id, x, y, s = 1) {
       coal(ctx, x, y + 11 * s, 4.3 * s, 3);
       break;
     case 'schal': {
+      const sc = scarfOf(scarfKey);
+      let col = sc.main;
+      if (sc.rainbow) {
+        col = ctx.createLinearGradient(x - 14 * s, y - 12 * s, x + 16 * s, y + 17 * s);
+        for (let i = 0; i <= 5; i++) col.addColorStop(i / 5, rainbowCol(i * 60));
+      } else if (sc.shiny) {
+        col = ctx.createLinearGradient(x - 14 * s, y - 12 * s, x + 16 * s, y + 17 * s);
+        col.addColorStop(0, '#ffe58a');
+        col.addColorStop(0.5, '#e9ad24');
+        col.addColorStop(1, '#b97a10');
+      }
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 7 * s;
-      ctx.strokeStyle = '#d63a3a';
+      ctx.strokeStyle = col;
       ctx.beginPath();
       ctx.ellipse(x - 2 * s, y - 6 * s, 12 * s, 6 * s, 0, 0, TAU);
       ctx.stroke();
@@ -461,8 +696,12 @@ export function drawPart(ctx, id, x, y, s = 1) {
       ctx.quadraticCurveTo(x + 16 * s, y + 5 * s, x + 15 * s, y + 15 * s);
       ctx.stroke();
       ctx.setLineDash([2.5 * s, 4 * s]);
-      ctx.strokeStyle = '#fff';
+      ctx.strokeStyle = sc.stripe;
       ctx.stroke();
+      if (sc.shiny) {
+        ctx.setLineDash([]);
+        twinkle(ctx, x + 11 * s, y - 10 * s, 5 * s, 1);
+      }
       ctx.setLineDash([]);
       ctx.restore();
       break;
