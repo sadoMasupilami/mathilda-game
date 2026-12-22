@@ -402,6 +402,12 @@ body.touch .kbd-help {
   width: 150px;
 }
 
+/* Textspalte: lange Sätze brechen in der Spalte um, statt die Spalte unter das Bild zu schieben */
+.complete-body > div:last-child {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
 .stars {
   font-size: 54px;
   letter-spacing: 6px;
@@ -742,35 +748,62 @@ body.arming .screen .level {
   }
 }
 
-/* Vorlese-Knopf (nur sichtbar, wenn eine deutsche Stimme da ist) */
-.story-card,
-.intro-card {
-  position: relative;
+/* Vorlese-Knopf (nur sichtbar, wenn eine deutsche Stimme da ist):
+   gelbe Sprechblase mit Schrift direkt neben der Überschrift – sieht anders aus als der Ton-Knopf
+   und liegt nie oben in der Ecke bei den HUD-Knöpfen */
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  margin: 4px 0 10px;
+}
+
+.card-head h2 {
+  margin: 0;
 }
 
 .speak {
   display: none;
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 48px;
-  height: 48px;
-  background: #eaf3fd;
-  box-shadow: 0 3px 0 #b9cfe8;
-  z-index: 1;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 16px 5px 10px;
+  border: none;
+  border-radius: 999px;
+  background: #fff1c2;
+  box-shadow: inset 0 0 0 2px #f0d38a, 0 3px 0 #e0b54a;
+  font-family: var(--font);
+  font-weight: bold;
+  font-size: 16px;
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.speak svg {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  fill: #fff;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.speak svg .dots {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.speak:active {
+  transform: translateY(2px);
 }
 
 body.can-speak .speak {
-  display: flex;
-}
-
-@media (max-width: 480px) {
-  .speak {
-    top: 6px;
-    right: 6px;
-    width: 42px;
-    height: 42px;
-  }
+  display: inline-flex;
 }
 
 .speak.speaking {
@@ -792,14 +825,24 @@ body.can-speak .speak {
 /* === /robust === */
 
 /* === menus === */
-/* Ton-Knopf auf allen Bildschirmen (Pause-Knopf nur im Spiel) */
+/* Ton-Knopf auf allen Bildschirmen, immer an derselben Stelle ganz in der Ecke.
+   Pause-Knopf nur im Spiel; im Pausenmenü wird er an derselben Stelle zum Weiter-Knopf. */
 body:not([data-screen='game']) #hud {
   display: flex;
   z-index: 11;
 }
 
-body:not([data-screen='game']) #btn-pause {
+body:not([data-screen='game']):not([data-screen='pause']) #btn-pause {
   display: none;
+}
+
+#btn-pause .ico-play,
+body[data-screen='pause'] #btn-pause .ico-pause {
+  display: none;
+}
+
+body[data-screen='pause'] #btn-pause .ico-play {
+  display: block;
 }
 
 /* Größere Knöpfe für Finger, mehr Abstand zwischen Nachbarn */
@@ -1266,6 +1309,102 @@ body.touch .btn.big {
   }
 }
 
+/* Handy hochkant: Geschafft-, Finale- und Level-Karte passen ohne Scrollen, der Hauptknopf bleibt sichtbar */
+@media (max-width: 560px) and (orientation: portrait) {
+  .complete-card,
+  .final-card,
+  .map-card {
+    padding: 14px 14px 12px;
+  }
+  .complete-body {
+    gap: 4px 12px;
+  }
+  .complete-body .snowman-img,
+  .final-body .snowman-img.big {
+    width: 110px;
+  }
+  .stars {
+    font-size: 42px;
+  }
+  .complete-card .flake-count {
+    font-size: 19px;
+    margin: 4px 0;
+  }
+  .complete-card p {
+    margin: 4px 0;
+  }
+  .part-progress img {
+    width: 24px;
+    height: 24px;
+  }
+  .new-scarf {
+    margin-top: 4px;
+  }
+  .final-body {
+    gap: 4px;
+  }
+  .final-text p {
+    font-size: 16px;
+    margin: 4px 0;
+  }
+  .final-stats {
+    margin: 4px 0;
+  }
+  .fstat {
+    font-size: 17px;
+    padding: 3px 12px;
+  }
+  .final-card .flake-count {
+    font-size: 18px;
+  }
+  .snowman-img.small {
+    width: 70px;
+  }
+  #level-list {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 16px 0 4px;
+  }
+  .level {
+    min-height: 112px;
+    padding: 8px 3px 6px;
+  }
+  .level .num {
+    font-size: 24px;
+  }
+  .level .name {
+    font-size: 12.5px;
+    line-height: 1.15;
+  }
+  .level .icons {
+    padding: 2px 4px;
+    margin: 4px 0;
+  }
+  .level .icons img {
+    width: 22px;
+    height: 22px;
+  }
+  .level .lstars {
+    font-size: 16px;
+    letter-spacing: 1px;
+  }
+  .level .lgold {
+    top: 4px;
+    left: 4px;
+    width: 22px;
+    height: 22px;
+  }
+  .level.locked::after {
+    background-position: right 6px top 6px;
+    background-size: 22px;
+  }
+  .next-tag {
+    top: -11px;
+    font-size: 11.5px;
+    padding: 2px 7px;
+  }
+}
+
 /* Handy quer: alles muss ohne Scrollen passen */
 @media (max-height: 520px) and (orientation: landscape) {
   .map-card h2 {
@@ -1385,14 +1524,7 @@ body.touch .btn.big {
   }
 }
 @media (max-height: 360px) and (orientation: landscape) {
-  body:not([data-screen='game']) #hud {
-    top: calc(6px + var(--safe-t));
-    right: calc(6px + var(--safe-r));
-  }
-  body:not([data-screen='game']) #hud .round {
-    width: 44px;
-    height: 44px;
-  }
+  /* Die HUD-Knöpfe bleiben hier genauso groß und an derselben Stelle wie im Spiel */
   .screen {
     padding-top: calc(6px + var(--safe-t));
     padding-bottom: calc(6px + var(--safe-b));
@@ -1463,6 +1595,16 @@ body.touch .btn.big {
   .part img {
     width: 36px;
     height: 36px;
+  }
+  .new-scarf {
+    margin-top: 4px;
+  }
+}
+
+/* Sehr kleine Handys quer (z. B. iPhone SE): Karten lassen rechts Platz für die HUD-Knöpfe */
+@media (max-height: 360px) and (max-width: 700px) and (orientation: landscape) {
+  .screen {
+    padding-right: calc(72px + var(--safe-r));
   }
 }
 /* === /menus === */

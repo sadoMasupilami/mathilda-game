@@ -39,8 +39,8 @@ Gut zu wissen:
   leuchten schon während des Spiels oben in der Anzeige auf.
 - In jedem Level ist eine **goldene Schneeflocke** versteckt.
 - Mit Sternen und Goldflocken schaltet man im **Kleiderschrank** neue Schal-Farben frei.
-- Wer noch nicht so gut lesen kann, tippt auf den Lautsprecher-Knopf bei der Geschichte und
-  den Level-Beschreibungen: Dann wird der Text vorgelesen (wenn das Gerät eine deutsche
+- Wer noch nicht so gut lesen kann, tippt bei der Geschichte und
+  den Level-Beschreibungen auf den gelben Knopf „Vorlesen“: Dann wird der Text vorgelesen (wenn das Gerät eine deutsche
   Stimme hat).
 - Der Fortschritt wird im Browser gespeichert. Nach dem ersten Besuch läuft das Spiel auch
   ohne Internet.

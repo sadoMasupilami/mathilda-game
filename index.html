@@ -17,14 +17,16 @@
 <body data-screen="title">
   <canvas id="game" aria-label="Spielfeld"></canvas>
 
-  <!-- Knöpfe oben rechts -->
+  <!-- Knöpfe oben rechts: Ton immer ganz in der Ecke (wandert nie), Pause links daneben.
+       Im Pausenmenü wird der Pause-Knopf an derselben Stelle zum Weiter-Knopf. -->
   <div id="hud" class="ingame">
+    <button class="round" id="btn-pause" aria-label="Pause">
+      <svg viewBox="0 0 24 24" class="ico-pause"><rect x="6" y="5" width="4" height="14" rx="1.5" /><rect x="14" y="5" width="4" height="14" rx="1.5" /></svg>
+      <svg viewBox="0 0 24 24" class="ico-play"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z" /></svg>
+    </button>
     <button class="round" id="btn-sound" aria-label="Ton an/aus">
       <svg viewBox="0 0 24 24" class="ico-on"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
       <svg viewBox="0 0 24 24" class="ico-off"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
-    </button>
-    <button class="round" id="btn-pause" aria-label="Pause">
-      <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5" /><rect x="14" y="5" width="4" height="14" rx="1.5" /></svg>
     </button>
   </div>
 
@@ -63,10 +65,13 @@
   <!-- Geschichte -->
   <section class="screen" id="scr-story">
     <div class="card story-card">
-      <button class="round speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
-        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
-      </button>
-      <h2>Oh nein!</h2>
+      <div class="card-head">
+        <h2>Oh nein!</h2>
+        <button class="speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7.5L6 21.5v-4H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z" /><path class="dots" d="M7.5 10.5h.01M12 10.5h.01M16.5 10.5h.01" /></svg>
+          <span>Vorlesen</span>
+        </button>
+      </div>
       <p>Heute Nacht hat ein wilder Schneesturm den Schneemann <b>Flocke</b> in alle Richtungen verweht.</p>
       <p>Nur seine unterste Kugel ist noch übrig. Hilf Flocke, alle seine Teile wiederzufinden!</p>
       <div class="controls-help">
@@ -113,11 +118,14 @@
   <!-- Level-Start -->
   <section class="screen" id="scr-intro">
     <div class="card intro-card">
-      <button class="round speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
-        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
-      </button>
       <p class="eyebrow" id="intro-num">Level 1</p>
-      <h2 id="intro-name">Die Schneewiese</h2>
+      <div class="card-head">
+        <h2 id="intro-name">Die Schneewiese</h2>
+        <button class="speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7.5L6 21.5v-4H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z" /><path class="dots" d="M7.5 10.5h.01M12 10.5h.01M16.5 10.5h.01" /></svg>
+          <span>Vorlesen</span>
+        </button>
+      </div>
       <p id="intro-tip"></p>
       <p class="find">Finde:</p>
       <div id="intro-parts" class="part-row"></div>

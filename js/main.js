@@ -202,8 +202,13 @@ window.addEventListener('pointerdown', (e) => {
 const screens = [...document.querySelectorAll('.screen')];
 const MENU_SCREENS = ['title', 'story', 'map', 'wardrobe'];
 function show(id) {
-  for (const s of screens) s.classList.toggle('visible', s.id === id);
+  for (const s of screens) {
+    s.classList.toggle('visible', s.id === id);
+    if (s.id === id) s.scrollTop = 0; // jede Seite beginnt oben (nicht da, wo man zuletzt war)
+  }
   body.dataset.screen = id ? id.replace('scr-', '') : 'game';
+  // Im Pausenmenü ist der Pause-Knopf an derselben Stelle der Weiter-Knopf
+  $('#btn-pause').setAttribute('aria-label', id === 'scr-pause' ? 'Weiter' : 'Pause');
   stopCelebration();
   // Musik: im Pausenmenü anhalten, sonst passend zum Bildschirm
   sound.setPaused?.(id === 'scr-pause');
@@ -407,7 +412,7 @@ function onLevelComplete(stats) {
     (stats.gold ? ` <img class="gold-got${newGold ? ' new' : ''}" src="${goldImage(true)}" alt="und die Goldflocke">` : '');
   const msgs = {
     1: 'Super! Sammle mehr Schneeflocken für mehr Sterne.',
-    2: 'Toll gemacht! Fast alle Flocken!',
+    2: 'Toll gemacht! Schon über die Hälfte der Flocken!',
     3: 'Wahnsinn! Alle Sterne!',
   };
   $('#complete-msg').textContent = msgs[stats.stars] || msgs[1];
@@ -526,9 +531,11 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Nochmal auf dieselbe Stelle tippen = weiterspielen (nicht aus Versehen den Ton ausschalten)
 $('#btn-pause').addEventListener('click', () => {
   sound.sfx('click');
-  showPause();
+  if (game.state === 'paused') resume();
+  else showPause();
 });
 $('#btn-sound').addEventListener('click', () => {
   sound.unlock();
@@ -552,7 +559,8 @@ input.onKey = (code, ev) => {
     ev?.preventDefault();
     if (performance.now() < keyGuardUntil) return;
     const f = document.activeElement;
-    const focused = f && f.tagName === 'BUTTON' && f.closest('.screen.visible') ? f : null;
+    // Fokus auf einem Knopf der sichtbaren Seite oder oben rechts (Ton, Weiter): genau den drücken
+    const focused = f && f.tagName === 'BUTTON' && (f.closest('.screen.visible') || f.closest('#hud')) ? f : null;
     const target = focused || document.querySelector('.screen.visible .btn.primary');
     if (target) target.click();
   }
@@ -732,7 +740,11 @@ document.addEventListener('click', (e) => {
     return;
   }
   const text = cardText(b.closest('.card') || document.body);
-  const ok = Speech.say(text, () => b.classList.remove('speaking'));
+  // Ende, Abbruch (zweiter Tipp, Seitenwechsel, Tab weg): Musik sofort wieder laut
+  const ok = Speech.say(text, () => {
+    b.classList.remove('speaking');
+    sound.duck?.(0);
+  });
   if (ok) {
     b.classList.add('speaking');
     sound.duck?.(Math.min(20, 1 + text.length * 0.075)); // Musik leiser, solange vorgelesen wird
