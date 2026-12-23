@@ -35,13 +35,16 @@ module.exports = {
       release();
       await page.waitForFunction(() => document.body.classList.contains('ready'));
       await page.waitForTimeout(900);
-      const st2 = await page.evaluate(() => ({
-        screen: document.body.dataset.screen,
-        boot: getComputedStyle(document.getElementById('boot')).display,
-        btn: getComputedStyle(document.querySelector('[data-act="play"]')).pointerEvents,
-        img: document.getElementById('title-snowman').src.slice(0, 11),
-      }));
-      assert.deepEqual(st2, { screen: 'title', boot: 'none', btn: 'auto', img: 'data:image/' });
+      const st2 = await page.evaluate(() => {
+        const el = document.getElementById('title-snowman'); const drawn = () => { if (el.tagName !== 'CANVAS') return (el.src || '').startsWith('data:image/'); const d = el.getContext('2d').getImageData(0, 0, el.width, el.height).data; for (let i = 3; i < d.length; i += 16) if (d[i]) return true; return false; };
+        return {
+          screen: document.body.dataset.screen,
+          boot: getComputedStyle(document.getElementById('boot')).display,
+          btn: getComputedStyle(document.querySelector('[data-act="play"]')).pointerEvents,
+          img: drawn(),
+        };
+      });
+      assert.deepEqual(st2, { screen: 'title', boot: 'none', btn: 'auto', img: true });
       const after = await card();
       assert.deepEqual(after, before, `die Titelkarte springt, wenn das Bild kommt: ${before} -> ${after}`);
     } finally {

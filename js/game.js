@@ -2086,6 +2086,14 @@ export class Game {
         this.sound.sfx('gondola', 1);
         this.floatText('Angekommen!', p.x, p.topY() - 30);
       }
+      // Endstation: Bleibt Flocke stehen (oder hüpft nur auf der Stelle), schubst die Gondel ihn sanft hinunter
+      if (pl.rs >= 1 && p.state === 'play' && p.x > pl.x - 10 && p.x < pl.x + pl.w + 10 && Math.abs(p.vx) < 40) {
+        pl.stay = (pl.stay || 0) + dt;
+        if (pl.stay > 0.9 && rider) {
+          p.vx = 230 * (Math.sign(pl.ride.to[0] - pl.bx) || 1);
+          pl.stay = 0;
+        }
+      } else pl.stay = 0;
       pl.rsPrev = pl.rs;
     }
   }

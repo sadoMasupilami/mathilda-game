@@ -81,7 +81,7 @@ module.exports = {
           [0, 'kopf', -715, [...jumpAt(-655), ...jumpAt(-475), ...jumpAt(-235), rollTo]],
           [1, 'augen', -130, [...jumpAt(-40), rollTo]],
           [1, 'nase', -250, [R((p, T) => p.x > T - 130), R((p) => onPlatform(p), { right: false }), rollTo]],
-          [1, 'mund', -165, [...jumpAt(-115), rollTo]],
+          [1, 'mund', -130, [...jumpAt(-115), rollTo]],
           [2, 'knoepfe', -150, [...jumpAt(-25), rollTo]],
           [2, 'schal', -440, [...jumpAt(-345), ...jumpAt(-150), rollTo]],
           [3, 'armL', -455, [...jumpAt(-350), ...jumpAt(-165), rollTo]],

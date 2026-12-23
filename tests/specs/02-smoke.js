@@ -6,16 +6,20 @@ module.exports = {
     const t = await openGame(browser, base);
     try {
       await t.page.waitForTimeout(500);
-      const st = await t.page.evaluate(() => ({
+      const st = await t.page.evaluate(() => {
+        // Titel-Flocke: Bild (img) oder lebendige Leinwand (canvas) – Hauptsache gezeichnet
+        const el = document.getElementById('title-snowman'); const drawn = () => { if (el.tagName !== 'CANVAS') return (el.src || '').startsWith('data:image/'); const d = el.getContext('2d').getImageData(0, 0, el.width, el.height).data; for (let i = 3; i < d.length; i += 16) if (d[i]) return true; return false; };
+        return {
         screen: document.body.dataset.screen,
-        img: document.getElementById('title-snowman').src.slice(0, 22),
+        img: drawn(),
         t: window.__flocke.t,
         boot: getComputedStyle(document.getElementById('boot')).display,
         oops: !document.getElementById('oops').hidden,
         loopErrors: (window.__flockeErrors || []).length,
-      }));
+        };
+      });
       assert.equal(st.screen, 'title');
-      assert.equal(st.img, 'data:image/png;base64,');
+      assert.equal(st.img, true, 'Titel-Flocke nicht gezeichnet');
       assert.ok(st.t > 0, 'Spielschleife läuft nicht');
       assert.equal(st.boot, 'none', 'Ladehinweis bleibt stehen');
       assert.equal(st.oops, false, 'Hoppla-Fenster ohne Grund');
