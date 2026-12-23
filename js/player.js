@@ -446,7 +446,7 @@ export class Player {
     // Feuer in der Nähe: Flocke macht sich Sorgen
     let wt = 0;
     if (w && this.state === 'play') {
-      for (const f of w.fires) if (Math.abs(this.x - f.x) < 130 && Math.abs(this.y - f.y) < 170) wt = 1;
+      for (const f of w.fires) if (!f.out && Math.abs(this.x - f.x) < 130 && Math.abs(this.y - f.y) < 170) wt = 1;
     }
     this.worry = approach(this.worry, wt, dt * 4);
 

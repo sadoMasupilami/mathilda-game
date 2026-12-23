@@ -359,8 +359,10 @@ export class Game {
     this.updateSnow(dt, this.cam.x - camX0);
     this.updateParticles(dt);
     this.updateSetPieceFx(dt);
+    // Das Rätsel zur Goldflocke geht vor: Schilder warten, bis Flocke es gesagt hat
+    const hold = !!(this.say && this.say.prio);
     for (const s of this.world.signs) {
-      const near = Math.abs(p.x - s.x) < (s.range || 150) && p.state === 'play' && !(p.y > s.maxY);
+      const near = Math.abs(p.x - s.x) < (s.range || 150) && p.state === 'play' && !(p.y > s.maxY) && !hold;
       s.show = clamp(s.show + (near ? dt * 5 : -dt * 4), 0, 1);
       if (s.show > 0.5 && !s.spoken) {
         s.spoken = true;
@@ -719,6 +721,8 @@ export class Game {
     this.starPop = [0, 0, 0];
     this.bannerQ = [];
     this.say = null;
+    this.sayRect = null;
+    this.signRects = [];
     this.combo = 0;
     this.lastFlakeT = -9;
     this.flakePop = 0;
@@ -781,22 +785,32 @@ export class Game {
         this.sound.sfx('pop');
       }
     }
+    const p = this.player;
     if (this.say) {
-      if (this.signUp()) {
-        // Schilder gehen vor: Der Spruch wartet (höchstens 4 s) und kommt danach von vorn
-        if (this.say.t > 0) {
-          this.say.t = 0;
-          this.say.side = 0;
+      const sy = this.say;
+      if (p && sy.x0 === undefined) sy.x0 = p.x;
+      if (this.signUp() && !sy.prio) {
+        // Schilder gehen vor: War der Spruch schon zu lesen, ist er vorbei.
+        // Sonst wartet er (höchstens 4 s) und kommt danach von vorn.
+        if (sy.t > 0.5) this.say = null;
+        else {
+          if (sy.t > 0) {
+            sy.t = 0;
+            sy.side = 0;
+            sy.seen = true;
+          }
+          sy.wait = (sy.wait || 0) + dt;
+          if (sy.wait > 4) this.say = null;
         }
-        this.say.wait = (this.say.wait || 0) + dt;
-        if (this.say.wait > 4) this.say = null;
       } else {
-        this.say.t += dt;
-        if (this.say.t > this.say.dur) this.say = null;
+        sy.t += dt;
+        if (sy.t > sy.dur) this.say = null;
       }
+      // Wartet der Spruch noch, aber Flocke ist längst weitergerollt: Dann passt er nicht mehr
+      // (schon kurz gezeigt: nicht weit weg noch einmal von vorn)
+      if (this.say && sy.t <= 0 && p && Math.abs(p.x - sy.x0) > (sy.seen ? 300 : 500)) this.say = null;
     }
     if (!this.banner && this.bannerQ.length) this.banner = this.bannerQ.shift();
-    const p = this.player;
     if (!p || p.state !== 'play' || this.state !== 'play') return;
     if (p.idleSay) {
       this.floatText(p.idleSay, p.x - 30, p.topY() - 20);
@@ -845,14 +859,20 @@ export class Game {
     // Rätsel zur Goldflocke, wenn das Level schon geschafft ist, die Goldflocke aber noch fehlt:
     // Flocke flüstert es, sobald er in die Nähe der Goldflocke kommt (L1: gleich am Anfang).
     const gd = w.gold;
-    if (!tk.riddle && gd && p.x > gd.x - 700 && this.levelT > 1) {
+    // Kam ein anderer Spruch dazwischen, bevor das Rätsel richtig zu lesen war? Dann später noch einmal.
+    if (tk.riddleSay && this.say !== tk.riddleSay) {
+      if (tk.riddleSay.t < 1.5) tk.riddle = false;
+      tk.riddleSay = null;
+    }
+    if (!tk.riddle && gd && p.x > gd.x - 700) {
       const info = this.ui.levelInfo?.(this.levelIdx);
       const hint = w.def.goldHint;
       if (!info || !info.played || info.gold || !hint || gd.got || p.x > gd.x + 450) tk.riddle = true;
       else if (!this.say) {
         tk.riddle = true;
-        // darf länger auf ein Schild warten als andere Sprüche
-        this.say = { text: hint, t: 0, dur: 3.4, wait: -4 };
+        // Vorrang vor Schildern (die blenden kurz aus und warten); beim Level-Start erst, wenn das Bild da ist
+        this.say = { text: hint, t: Math.min(-0.2, this.levelT - 0.6), dur: 3.4, prio: true };
+        tk.riddleSay = this.say;
         this.ui.say?.(hint, 'gold');
       }
     }
@@ -1092,6 +1112,7 @@ export class Game {
       A.drawPart(ctx, f.id, x, y, s, scarf);
     }
     const p = this.player;
+    this.sayRect = null;
     if (!p || p.alpha <= 0) return;
     const signUp = this.signUp();
     if (this.say && this.say.t > 0 && !signUp && p.state !== 'sink' && p.state !== 'melt' && p.state !== 'rescue') {
@@ -1149,6 +1170,8 @@ export class Game {
     if (!side && above < minY) side = px < this.W / 2 ? 1 : -1;
     const cx = clamp(side ? px + side * (PHYS.R + 12 + (w * k) / 2) : px + (think ? 34 * k : 0), lo, hi);
     const cy = side ? clamp(top + (h * k) / 2, minY + (h * k) / 2, this.H - (h * k) / 2 - 8) : above + (h * k) / 2;
+    // merken (Welt-Koordinaten, mit Spitze): Schwebetexte weichen der Blase aus
+    this.sayRect = { x0: cx - (w * k) / 2 + this.cam.x, x1: cx + (w * k) / 2 + this.cam.x, y0: cy - (h * k) / 2 + this.cam.y, y1: cy + (h * k) / 2 + 12 * k + this.cam.y };
     ctx.globalAlpha = a;
     ctx.translate(cx, cy);
     ctx.scale(k * pop, k * pop);
@@ -1326,6 +1349,8 @@ export class Game {
       text = 'Der Eiszapfen ist weg!';
       hy = obj.top + 30;
     }
+    // Die Hilfe ersetzt den Tipp (der passt jetzt nicht mehr)
+    this.say = null;
     this.sound.sfx('rescue');
     this.sparkle(hx, hy, 18, '#ffffff');
     this.showBanner(text, 3.2);
@@ -1409,6 +1434,10 @@ export class Game {
     this.particles = this.particles.filter((q) => !(q.kind === 'text' && q.text === 'Puh, heiß!'));
     this.sound.sfx('sizzle');
     this.steam(p.x, p.y, 8);
+    // Mit gehaltenem ▶ rollt Flocke gleich wieder hin: Das zählt erst nach einer Weile als neuer Versuch
+    // (sonst kommt die Hilfe, bevor der Tipp zu lesen war, und die Texte stapeln sich)
+    if (this.levelT - (fi.failT ?? -9) < 1.6) return;
+    fi.failT = this.levelT;
     this.floatText(this.line('bump'), p.x, p.y - 110);
     this.noteFail('fire', fi);
     this.giveFailFeedback(0.9);
@@ -1503,6 +1532,11 @@ export class Game {
       tc.done = true;
       (this.learned || (this.learned = {}))[tc.type] = true;
       this.ui.learned?.(tc.type);
+      // Der Hinweis ist erledigt: weg damit (kurzes Lob, wenn gleich kein eigener Spruch kommt)
+      if (this.say && this.say.teach) {
+        const quip = (this.world.quips || []).some((q) => !q.done && q.x > p.x - 50 && q.x < p.x + 500);
+        this.say = quip ? null : { text: 'Super gesprungen!', t: 0, dur: 1.4, wait: 4 };
+      }
       return;
     }
     const gx = tc.x - tc.stop;
@@ -1521,7 +1555,7 @@ export class Game {
         p.wobV -= 150;
         if (tc.fire) tc.fire.warned = true;
         const text = TEACH_SAY[tc.type][this.isTouch ? 0 : 1];
-        this.say = { text, t: 0.1, dur: 3.5 };
+        this.say = { text, t: 0.1, dur: 3.5, teach: true };
         this.ui.say?.(text, 'hint');
         this.sound.sfx('pop');
       }
@@ -1532,7 +1566,7 @@ export class Game {
       tc.waitT += dt;
       if (!this.say && tc.waitT > 5) {
         tc.waitT = 0;
-        this.say = { text: TEACH_SAY[tc.type][this.isTouch ? 0 : 1], t: 0.1, dur: 3 };
+        this.say = { text: TEACH_SAY[tc.type][this.isTouch ? 0 : 1], t: 0.1, dur: 3, teach: true };
       }
     }
   }
@@ -1565,6 +1599,7 @@ export class Game {
     p.state = 'exit';
     p.happy = 5;
     this.exitT = 0;
+    this.exitK = 1; // nicht mit der Größe vom letzten Iglu anfangen
     // Level zu Ende: auch wartende Banner und Flockes Spruch weg
     this.banner = null;
     this.bannerQ = [];
@@ -2079,7 +2114,9 @@ export class Game {
       const prev = pl.rsPrev ?? 0;
       if (rider && prev === 0 && pl.rs > 0) {
         this.sound.sfx('gondola');
-        this.floatText("Los geht's!", p.x, p.topY() - 30);
+        // unter der Gondel, etwas zurück (über Flocke steht noch das Seilbahn-Schild)
+        const dir = Math.sign(pl.ride.to[0] - pl.bx) || 1;
+        this.floatText("Los geht's!", pl.x + pl.w / 2 - dir * 50, pl.y + 44);
       }
       if (rider && prev < 1 && pl.rs >= 1) {
         p.freeze = 0.4; // gehaltene Taste rollt nicht sofort vom Brett
@@ -2152,13 +2189,22 @@ export class Game {
         this.sound.sfx('wind', z.warn ?? 0.8);
       }
       const inZone = p.x > z.x1; // auch schon hinter dem Sturm, aber noch vor dem Iglu
+      // Wo stand Flocke, als die Böe anfing? (Hat er ihr standgehalten?)
+      if (z.gust > 0 && z.gx === undefined) z.gx = p.x;
       if (z.gust > 0.5 && !z.saidHui) {
         z.saidHui = true;
         this.say = { text: 'Huiii! Der Sturm ist zurück!', t: 0, dur: 2.2 };
-      } else if (z.saidHui && !z.saidWin && z.gust === 0 && inZone) {
-        // Die erste Böe ist vorbei und Flocke steht noch: Er trotzt dem Sturm
-        z.saidWin = true;
-        this.say = { text: 'Diesmal pustest du mich nicht weg!', t: 0, dur: 2.8 };
+      } else if (z.gust === 0 && z.gx !== undefined) {
+        // Böe vorbei: Hat Flocke mitten im Sturm standgehalten, trotzt er ihm – sonst ein Tipp (einmal)
+        const held = p.x >= z.gx - 20;
+        if (z.saidHui && !z.saidWin && inZone && held && p.x > z.x1 + 80) {
+          z.saidWin = true;
+          this.say = { text: 'Diesmal pustest du mich nicht weg!', t: 0, dur: 2.8 };
+        } else if (z.saidHui && !z.saidWin && !z.saidTip && !held) {
+          z.saidTip = true;
+          this.say = { text: this.isTouch ? 'Huch! Halte ▶ gedrückt!' : 'Huch! Halte → gedrückt!', t: 0, dur: 2.6, wait: 4 };
+        }
+        z.gx = undefined;
       }
     }
     this.windK = (this.windK || 0) + ((playing ? k : 0) - (this.windK || 0)) * Math.min(1, dt * 6);
@@ -2222,7 +2268,9 @@ export class Game {
     const tx = clamp(p.x - this.W * 0.4 + p.facing * this.W * 0.06, 0, Math.max(0, w.length - this.W));
     let ty = p.y - this.H * 0.6;
     // Touch (kleine Handys): Flocke nicht hinter die Daumen-Knöpfe rutschen lassen
-    if (this.isTouch && this.touchTop && !w.ceiling) ty = Math.max(ty, p.y + PHYS.R + 14 - this.touchTop);
+    const thumbs = this.isTouch && this.touchTop && !w.ceiling;
+    const feetY = p.y + PHYS.R + 14 - this.touchTop;
+    if (thumbs) ty = Math.max(ty, feetY);
     const top = p.topY();
     // Kopf nicht unter das Banner: dann mehr Platz oben, und steckt er schon darunter, schneller nachziehen
     const m = this.banner ? this.bannerBottom() + 12 : 80;
@@ -2234,6 +2282,8 @@ export class Game {
     } else {
       this.cam.x += (tx - this.cam.x) * (1 - Math.exp(-dt * 5));
       this.cam.y += (ty - this.cam.y) * (1 - Math.exp(-dt * (this.banner && top - this.cam.y < m ? 9 : 3.5)));
+      // … auch nicht, während die Kamera nach einem Hüpfer noch nachzieht
+      if (thumbs && p.state === 'play') this.cam.y = Math.min(lim.max, Math.max(this.cam.y, feetY));
     }
   }
 
@@ -2340,6 +2390,9 @@ export class Game {
 
   updateParticles(dt) {
     const ps = this.particles;
+    // Schwebetexte („Tschilp!“, „Uff, heiß!“ …) nie auf Flockes Sprechblase oder ein Schild (Rechtecke vom letzten Bild)
+    const boxes = (this.signRects || []).slice();
+    if (this.sayRect) boxes.push(this.sayRect);
     for (let i = ps.length - 1; i >= 0; i--) {
       const q = ps[i];
       q.life -= dt;
@@ -2347,6 +2400,7 @@ export class Game {
         ps.splice(i, 1);
         continue;
       }
+      if (q.kind === 'text' && boxes.length) this.dodgeBoxes(q, boxes);
       q.vy += q.g * dt;
       q.x += q.vx * dt;
       q.y += q.vy * dt;
@@ -2361,6 +2415,24 @@ export class Game {
       if (q.rot !== undefined) q.rot += dt * 4;
     }
     if (ps.length > 500) ps.splice(0, ps.length - 500);
+  }
+
+  /**
+   * Text-Teilchen q liegt auf einer Blase (boxes)? Neue Texte rücken darüber (nicht unter das Banner),
+   * ältere blenden schnell aus.
+   */
+  dodgeBoxes(q, boxes) {
+    if (q.hw === undefined) {
+      this.ctx.font = `bold ${q.size}px ${FONT}`;
+      q.hw = this.ctx.measureText(q.text).width / 2 + 4;
+    }
+    const hh = q.size * 0.6;
+    for (const r of boxes) {
+      if (q.x + q.hw <= r.x0 || q.x - q.hw >= r.x1 || q.y + hh <= r.y0 || q.y - hh >= r.y1) continue;
+      const y = r.y0 - hh - 2;
+      if (q.life > q.max - 0.05 && y - hh - this.cam.y > (this.banner ? this.bannerBottom() : 0)) q.y = y;
+      else q.life = Math.min(q.life, 0.12);
+    }
   }
 
   updateSnow(dt, camDX) {
@@ -2862,8 +2934,8 @@ export class Game {
         ctx.fill();
       }
 
-      // Weiche Schneeschichten im Boden (Tiefe statt einer flachen Fläche; nicht auf langsamen Geräten)
-      const strata = this.quality > 0 && GROUND_STRATA[s.type === 'snow' ? themeGround : s.type];
+      // Weiche Schneeschichten im Boden (Tiefe statt einer flachen Fläche; nur bei voller Qualität)
+      const strata = this.quality > 1 && GROUND_STRATA[s.type === 'snow' ? themeGround : s.type];
       if (strata) this.drawStrata(ctx, strata, a, b, (x) => s.eval(x).y);
 
       // Schneedecke
@@ -3004,7 +3076,7 @@ export class Game {
         ctx.fillStyle = this.groundGrad(ctx, s, style);
         ctx.fill();
         // die Schneeschichten laufen im Ufer weiter (nicht mitten im Schnee abgeschnitten)
-        const strata = this.quality > 0 && GROUND_STRATA[themeGround];
+        const strata = this.quality > 1 && GROUND_STRATA[themeGround];
         if (strata) {
           ctx.save();
           ctx.clip();
@@ -3150,9 +3222,13 @@ export class Game {
     const k = this.uiK || 1;
     const safe = this.safe || { l: 0, r: 0, t: 0, b: 0 };
     const p = this.player;
+    this.signRects = [];
     // Die Blase sitzt über Flockes Kopf (er wächst mit jedem Teil), nie darauf.
     const tall = p ? p.y + PHYS.R - p.topY() : 48;
-    const topMin = Math.max(this.hudBottom || 70, safe.t + 12 + 60 * k) + 10;
+    let topMin = Math.max(this.hudBottom || 70, safe.t + 12 + 60 * k) + 10;
+    // Nie unter das Banner (es würde das Schild verdecken): Die Blase gleitet mit ihm hinunter und wieder hinauf
+    const b = this.banner;
+    if (b) topMin += Math.max(0, this.bannerBottom() + 8 - topMin) * clamp(Math.min(b.t / 0.3, (b.dur - b.t) / 0.4), 0, 1);
     for (const s of this.world.signs) {
       if (s.show <= 0.01) {
         s.side = 0;
@@ -3179,6 +3255,7 @@ export class Game {
       }
       const sx = clamp(s.side ? beside(s.side) : s.x - this.cam.x, lo, hi);
       const e = s.show;
+      if (e > 0.3) this.signRects.push({ x0: sx - hw + this.cam.x, x1: sx + hw + this.cam.x, y0: sy + this.cam.y, y1: sy + (bh + 12) * k + this.cam.y });
       ctx.save();
       ctx.globalAlpha = e;
       ctx.translate(sx, sy + (bh * k) / 2);
