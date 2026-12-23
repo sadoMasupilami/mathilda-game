@@ -1615,7 +1615,8 @@ body.touch .btn.big {
 .snowman-img {
   aspect-ratio: auto 220 / 290; /* Platz freihalten, bis das Bild da ist (alle Menü-Bilder sind 220×290) */
 }
-.snowman-img:not([src]) {
+img.snowman-img:not([src]),
+body:not(.ready) canvas.snowman-img {
   visibility: hidden;
 }
 body:not(.ready) .screen .btn,
