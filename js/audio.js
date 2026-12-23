@@ -423,6 +423,19 @@ export class Sound {
         this.tone({ freq: f('E4'), dur: 0.15, vol: 0.1, type: 'triangle' });
         this.tone({ freq: f('C4'), dur: 0.25, vol: 0.1, type: 'triangle', when: 0.13 });
         break;
+      case 'bubble':
+        // Leicht-Modus: Flocke wird in eine Seifenblase gehüllt – blubbernd nach oben
+        [0, 0.08, 0.17, 0.27].forEach((w, i) =>
+          this.tone({ freq: 300 + i * 120, slide: 900 + i * 220, dur: 0.09, vol: 0.07, attack: 0.003, when: w })
+        );
+        this.tone({ freq: f('G5'), dur: 0.5, vol: 0.05, type: 'triangle', when: 0.3, vib: 20, vibRate: 6 });
+        break;
+      case 'rescue':
+        // Hilfe erscheint (Schneebrücke, Feuer aus …): sanftes Zauber-Glöckchen
+        ['G5', 'D6', 'G6', 'B6'].forEach((nm, i) => this.tone({ freq: f(nm), dur: 0.5, vol: 0.07, type: 'triangle', when: i * 0.09 }));
+        this.tone({ freq: f('D7'), dur: 0.9, vol: 0.03, when: 0.36 });
+        this.noise({ dur: 0.5, vol: 0.05, type: 'highpass', fr: 5000, when: 0.05 });
+        break;
       case 'win':
         ['G4', 'B4', 'D5', 'G5'].forEach((nm, i) =>
           this.tone({ freq: f(nm), dur: 0.3, vol: 0.12, type: 'triangle', when: i * 0.12 })

@@ -2,6 +2,9 @@
 // Sprunghöhe ca. 165 px, Sprungweite bei voller Geschwindigkeit ca. 270 px.
 // Regeln für faire Level: Laternen (Respawn bei x + 30) mindestens 200 px vor Feuer oder Abgrund;
 // Krähen nicht direkt vor Abgründen oder unter Eiszapfen.
+// Laternen so dicht, dass Flocke nach einem Fehler höchstens ca. 900 px zurück muss (Respawn > 105 px weg von Eiszapfen).
+// Nach Schollen immer eine Rampe auf Schollenhöhe – keine Wand über dem Wasser.
+// teach: Lern-Bremse – Flocke hält an der ersten Grube/am ersten Feuer an, bis das Kind einmal drübergesprungen ist.
 // gold: geheime goldene Schneeflocke {x, y} – zählt nicht für die Sterne.
 // Schilder: range = wie weit vorher/nachher die Sprechblase erscheint (Standard 150).
 
@@ -72,7 +75,7 @@ export const LEVELS = [
       arc(3260, 3490, 5, 130), at(3645, 300), at(3700, 300), at(3860, 210), at(3920, 210),
       at(4120, 128), at(4270, 128), row(4300, 5, 50), row(4560, 4, 50),
     ],
-    checkpoints: [1320, 1900, 3520],
+    checkpoints: [1320, 1900, 3060, 3520],
     signs: [
       { x: 250, text: 'Rollen mit  ←  →', touch: 'Rollen: ◀ ▶ drücken' },
       { x: 1210, text: 'Springen mit  ↑  oder Leertaste', touch: 'Springen: ⬆ drücken', range: 300 },
@@ -89,6 +92,7 @@ export const LEVELS = [
     // Sprung-Tutorial: zwischen from und to pulsiert der Sprungknopf, bis Flocke springt
     jumpHint: { from: 1000, to: 1700 },
     decor: [{ type: 'hut', x: 620 }],
+    teach: { type: 'pit' },
   },
   // -------------------------------------------------------------------------
   {
@@ -128,7 +132,7 @@ export const LEVELS = [
       arc(4280, 4410, 3, 100), arc(4450, 4580, 3, 100), row(4640, 2, 40), arc(4840, 4960, 3, 120),
       at(5110, 270), at(5200, 270), row(5350, 6, 50),
     ],
-    checkpoints: [2030, 3640, 4650],
+    checkpoints: [1560, 2030, 2950, 3640, 4610],
     signs: [
       { x: 260, text: 'Vorsicht, Feuer ist heiß!\nSpring drüber!' },
       { x: 3080, text: 'Trampolin! Spring drauf\nund flieg nach oben!' },
@@ -140,6 +144,7 @@ export const LEVELS = [
     exit: 5800,
     gold: { x: 3125, y: -28 },
     decor: [],
+    teach: { type: 'fire' },
   },
   // -------------------------------------------------------------------------
   {
@@ -157,11 +162,11 @@ export const LEVELS = [
       { type: 'ice', pts: [[900, 450], [1500, 450]] },
       { type: 'ice', pts: [[1640, 450], [2150, 450]] },
       { pts: [[2150, 450], [2300, 450]] },
-      { pts: [[2900, 450], [3050, 420], [3300, 420], [3450, 450]] },
+      { pts: [[2875, 488], [2960, 452], [3050, 420], [3300, 420], [3450, 450]] },
       { type: 'ice', pts: [[3450, 450], [3800, 450]] },
       { type: 'ice', pts: [[3920, 450], [4150, 450]] },
       { pts: [[4150, 450], [4300, 450]] },
-      { pts: [[4900, 450], [5100, 440], [5400, 400], [5700, 400], [5900, 440], [6510, 440]] },
+      { pts: [[4895, 488], [4970, 452], [5100, 440], [5400, 400], [5700, 400], [5900, 440], [6510, 440]] },
     ],
     platforms: [
       // Erste Schollen: dicht beieinander und schaukeln gemeinsam (zum Üben)
@@ -185,7 +190,7 @@ export const LEVELS = [
       at(4430, 440), at(4640, 420), at(4815, 440), row(4950, 3, 50),
       at(5190, 300), at(5250, 300), at(5370, 210), at(5440, 210), row(5600, 5, 60),
     ],
-    checkpoints: [1700, 2960, 4040, 4960],
+    checkpoints: [740, 1700, 2960, 3400, 4040, 4960],
     signs: [
       { x: 820, text: 'Achtung, Eis! Hier rutschst du.\nBremsen mit  ←', touch: 'Achtung, Eis! Hier rutschst du.\nBremsen: ◀ drücken' },
       { x: 2200, text: 'Spring auf die Eisschollen!' },
@@ -235,7 +240,7 @@ export const LEVELS = [
       arc(2970, 3110, 3, 90), at(3200, 330), arc(3240, 3320, 2, 80), row(3420, 4, 50), row(3540, 5, 90),
       arc(4470, 4680, 5, 120), row(4750, 6, 60), row(5100, 5, 80), row(5600, 5, 60),
     ],
-    checkpoints: [1640, 3380, 4720],
+    checkpoints: [1050, 1640, 2380, 3380, 4130, 4720],
     signs: [{ x: 220, text: 'Eiszapfen fallen herunter!\nNicht stehen bleiben!' }],
     fires: [],
     springs: [],
@@ -281,7 +286,7 @@ export const LEVELS = [
       arc(4290, 4410, 3, 120), row(4500, 4, 50), arc(5170, 5400, 5, 130), arc(5740, 5860, 3, 120),
       at(6010, 10), at(6120, 10), row(6250, 6, 60),
     ],
-    checkpoints: [1360, 1840, 2830, 3780, 5450],
+    checkpoints: [640, 1360, 1840, 2830, 3780, 4500, 5450],
     signs: [
       { x: 200, text: 'Hut und Besen sind\nganz oben verweht!' },
       { x: 2560, text: 'Mit dem Trampolin\nhoch zu den Wolken!' },

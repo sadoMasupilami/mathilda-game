@@ -23,7 +23,12 @@ export const PHYS = {
   BUFFER: 0.15,
   MIN_JUMP: 0.15, // kurzes Antippen springt trotzdem brauchbar weit
   FREEZE: 0.45, // nach dem Wiedererscheinen kurz stillhalten
+  CARRY: 0.3, // Sprung-Schwung: so kurz vor dem Sprung losgelassenes ▶ rollt in der Luft weiter
 };
+
+// Leicht-Modus: mehr Gnade beim Absprung, besserer Halt auf dem Eis.
+// Tempo und Sprungkraft bleiben gleich – sonst wären manche Lücken nicht mehr zu schaffen.
+export const PHYS_EASY = { ...PHYS, COYOTE: 0.2, BUFFER: 0.25, ACC_ICE: 600, BRAKE_ICE: 900, FRIC_ICE: 320 };
 
 export class Player {
   constructor(parts) {
@@ -50,6 +55,9 @@ export class Player {
     this.springLaunch = false;
     this.inv = 0;
     this.stun = 0;
+    this.dirMem = 0;
+    this.dirAge = 9;
+    this.carry = 0;
     this.roll = 0;
     this.lean = 0;
     this.leanV = 0;
@@ -72,7 +80,7 @@ export class Player {
     this.cheer = 0;
     this.pg = true;
     this.pvy = 0;
-    this.state = 'play'; // play | melt | sink | exit | finale
+    this.state = 'play'; // play | melt | sink | rescue | exit | finale
     this.stateT = 0;
     this.alpha = 1;
     this.events = [];
@@ -119,7 +127,7 @@ export class Player {
   }
 
   step(dt, inp, w) {
-    const P = PHYS;
+    const P = this.assist ? PHYS_EASY : PHYS;
     const R = P.R;
     if (this.state !== 'play') return;
 
@@ -128,6 +136,15 @@ export class Player {
     this.inv = Math.max(0, this.inv - dt);
     if (inp.jump) this.jumpBuf = P.BUFFER;
     let dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+    // Sprung-Schwung: Wer ▶ loslässt, um ⬆ zu drücken (ein Daumen), rollt in der Luft weiter.
+    // Jede Richtungstaste in der Luft beendet das sofort (normale Steuerung).
+    const rawDir = dir;
+    if (rawDir) {
+      this.dirMem = rawDir;
+      this.dirAge = 0;
+    } else this.dirAge += dt;
+    if (rawDir && !this.onGround) this.carry = 0;
+    if (!rawDir && !this.onGround && this.carry && !this.springLaunch) dir = this.carry;
     if (this.stun > 0) {
       this.stun -= dt;
       dir = 0;
@@ -208,6 +225,8 @@ export class Player {
       this.jumpBuf = 0;
       this.jumpT = 0;
       this.springing = false;
+      // nur wenn Flocke noch in diese Richtung rollt (nicht nach dem Abbremsen für einen Sprung aus dem Stand)
+      this.carry = !rawDir && this.dirAge < P.CARRY && this.vx * this.dirMem > 80 ? this.dirMem : 0;
       this.wobV -= 140;
       this.events.push({ type: 'jump' });
     }
@@ -320,6 +339,7 @@ export class Player {
     this.support = support;
     this.springing = false;
     this.springLaunch = false;
+    this.carry = 0;
     if (impact > 250) {
       this.wobV += impact * 0.09;
       this.events.push({ type: 'land', impact });
@@ -336,6 +356,7 @@ export class Player {
     this.support = null;
     this.springing = true;
     this.coyote = 0;
+    this.carry = 0;
     this.wobV -= 160;
   }
 
@@ -347,6 +368,7 @@ export class Player {
     this.springing = true;
     this.inv = 1.2;
     this.stun = 0.35;
+    this.carry = 0;
     this.wobV += 120;
   }
 

@@ -195,6 +195,7 @@ export class World {
     this.exit = { x: def.exit, y: gy(def.exit) };
     // Geheime goldene Schneeflocke (zählt nicht zu den normalen Flocken)
     this.gold = def.gold ? { x: def.gold.x, y: def.gold.y, got: false } : null;
+    this.teach = this.buildTeach(def.teach);
 
     const avoid = [
       ...this.fires.map((f) => [f.x, 80]),
@@ -208,14 +209,37 @@ export class World {
     this.time = 0;
   }
 
+  /**
+   * Lern-Bremse: { type, x, stop, cross } – Flocke hält auf dem Boden bei x - stop an, bis er hinter cross ist.
+   * Ohne x nimmt sie die erste Grube bzw. das erste Feuer des Levels (bleibt richtig, wenn Dinge verschoben werden).
+   */
+  buildTeach(tc) {
+    if (!tc) return null;
+    if (tc.type === 'pit') {
+      const gap = this.gaps.find((g) => tc.x == null || Math.abs(g.x0 - tc.x) < 5);
+      if (!gap) return null;
+      return { type: 'pit', x: gap.x0, stop: tc.stop ?? 34, cross: tc.cross ?? gap.x1 + 20, gap, caught: false, done: false };
+    }
+    if (tc.type === 'fire') {
+      const fire = tc.x == null ? this.fires[0] : this.fires.find((f) => Math.abs(f.x - tc.x) < 5);
+      if (!fire) return null;
+      return { type: 'fire', x: fire.x, stop: tc.stop ?? 80, cross: tc.cross ?? fire.x + 80, fire, caught: false, done: false };
+    }
+    return null;
+  }
+
   updatePlatforms(t) {
+    const dt = this.lastT != null ? Math.max(0, t - this.lastT) : 0;
+    this.lastT = t;
     for (const p of this.platforms) {
       p.px = p.x;
       p.py = p.y;
       if (p.move) {
         const ph = (t / p.move.period) * Math.PI * 2 + (p.move.phase || 0);
-        p.x = p.bx + (p.move.ax || 0) * Math.sin(ph);
-        p.y = p.by + (p.move.ay || 0) * Math.sin(ph);
+        // Hilfe: „still“ – das Schaukeln klingt in ca. 1,5 s sanft aus
+        const k = p.still ? (p.stillK = Math.max(0, (p.stillK ?? 1) - dt / 1.5)) : 1;
+        p.x = p.bx + (p.move.ax || 0) * k * Math.sin(ph);
+        p.y = p.by + (p.move.ay || 0) * k * Math.sin(ph);
       }
       p.dx = p.x - p.px;
       p.dy = p.y - p.py;

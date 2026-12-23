@@ -20,6 +20,30 @@ const GROUND_STYLES = {
 // Kleine Teile (Augen, Mund …) werden als Sammel-Objekt größer und in einer Schneeblase gezeigt.
 const SMALL_PARTS = { augen: 1.8, mund: 1.7, knoepfe: 1.45, nase: 1.45, armL: 1.3, armR: 1.3 };
 
+// Lern-Bremse: Flocke wartet an der ersten Grube / am ersten Feuer ([Touch, Tastatur])
+const TEACH_SAY = {
+  pit: ['Huch! Tipp auf ⬆ und spring rüber!', 'Huch! Drück ↑ und spring rüber!'],
+  fire: ['Halt, heiß! Tipp auf ⬆ und spring drüber!', 'Halt, heiß! Drück ↑ und spring drüber!'],
+};
+// Abwechslung bei Missgeschicken: nie zweimal hintereinander derselbe Spruch
+const LINES = {
+  water: ['Platsch!', 'Blubb, blubb!', 'Huch, nass!'],
+  chasm: ['Huiii …', 'Hiiilfe!', 'Uiuiui …'],
+  fire: ['Autsch, zu heiß!', 'Ich schmelze!', 'Tropf, tropf …'],
+  icicle: ['Bonk! Aua!', 'Au, mein Kopf!', 'Klonk!'],
+  back: ['Nochmal!', 'Auf ein Neues!', 'Ich bin wieder da!', 'Jetzt aber!'],
+  bubble: ['Hoppla!', 'Huch, eine Blase!', 'Blubb!'],
+  bump: ['Zisch! Zu heiß!', 'Uff, heiß!'],
+};
+// Tipp, wenn es an derselben Stelle mehrmals nicht klappt ([Touch, Tastatur])
+const TIPS = {
+  pit: ['Halte ▶ und spring an der Kante!', 'Halte → und spring an der Kante!'],
+  floe: ['Warte auf die Scholle – dann spring!'],
+  cloud: ['Warte auf die Wolke – dann spring!'],
+  fire: ['Erst Anlauf, dann springen!'],
+  icicle: ['Schnell drunter durchrollen!'],
+};
+
 const hitCircles = (circles, x, y, r) => {
   for (const c of circles) if (dist2(c.x, c.y, x, y) < (c.r + r) * (c.r + r)) return true;
   return false;
@@ -122,6 +146,13 @@ export class Game {
     // Knöpfe gerade unsichtbar (Menü): Lage aus dem CSS (#hud: top 12px + Safe-Area, 52px hoch)
     if (!bottom) bottom = t + 12 + 52;
     this.hudBottom = bottom / s;
+    // Touch: Höhe der Daumen-Knöpfe unten (nur messen, wenn sie gerade zu sehen sind)
+    const jb = document.querySelector('#touch [data-btn=jump]');
+    const jr = jb && jb.getBoundingClientRect();
+    if (jr && jr.height > 0) {
+      this.touchBand = clamp((h - jr.top) / s, 0, 100);
+      this.touchTop = jr.top / s;
+    }
   }
 
   setMenuScene(idx) {
@@ -168,6 +199,9 @@ export class Game {
     this.puffT = 0;
     this.levelT = 0;
     this.deaths = 0;
+    this.rescue = null;
+    this.afterFail = null;
+    this.teachHold = false;
     this.exitT = 0;
     this.acc = 0;
     this.state = 'play';
@@ -287,6 +321,7 @@ export class Game {
       jumpHeld: this.input.jumpHeld,
       jump: this.input.takeJump(),
     };
+    p.assist = !!this.assist;
     p.step(dt, inp, w);
     this.handleEvents();
     if (this.state === 'exiting') this.updateExit(dt);
@@ -322,12 +357,14 @@ export class Game {
     const def = w.def;
 
     // Fällt Flocke unrettbar in eine Grube? Dann pfeift es (einmal pro Sturz).
-    if (!w.fallWhistle && !p.onGround && p.vy > 0 && this.fallingIntoPit(p)) {
+    if (!this.assist && !w.fallWhistle && !p.onGround && p.vy > 0 && this.fallingIntoPit(p)) {
       w.fallWhistle = true;
       this.sound.sfx('whistle');
     }
     if (p.y > def.waterY + (def.pit === 'water' ? 6 : 70)) {
-      this.kill('sink');
+      // Leicht-Modus: eine Blase trägt Flocke zurück zur letzten Laterne
+      if (this.assist) this.startRescue();
+      else this.kill('sink');
       return;
     }
     // Kopf an die Höhlendecke gestoßen
@@ -336,6 +373,8 @@ export class Game {
       this.sound.sfx('bump');
       this.puffs(p.x, p.topY(), 6, 80, '#c9d6f0');
     }
+    for (const pl of w.platforms) if (pl.grow < 1) pl.grow = Math.min(1, pl.grow + dt / 0.6);
+    this.updateTeach(dt);
     this.updateJumpHint();
     const circles = p.circles();
 
@@ -353,7 +392,8 @@ export class Game {
       }
     }
     for (const pt of w.parts) {
-      if (!pt.got && hitCircles(circles, pt.x, pt.y, 24)) this.collectPart(pt);
+      if (pt.follow && !pt.got) this.updateFollow(pt, dt);
+      if (!pt.got && hitCircles(circles, pt.x, pt.y, this.assist ? 40 : 24)) this.collectPart(pt);
     }
     // Teil übersehen? Freundlich erinnern (einmal pro Teil), der Pfeil zeigt zurück.
     for (const pt of w.parts) {
@@ -392,8 +432,21 @@ export class Game {
       }
     }
     for (const fi of w.fires) {
+      if (fi.out) {
+        fi.outT = Math.min(1, (fi.outT || 0) + dt / 0.8);
+        continue;
+      }
+      if (fi.bumpT > 0) {
+        fi.bumpT -= dt;
+        continue;
+      }
       if (hitCircles(circles, fi.x, fi.y - 18, 17)) {
-        this.kill('melt', 'fire');
+        // Leicht-Modus: nur zurückschubsen statt schmelzen
+        if (this.assist) {
+          this.fireBump(fi);
+          continue;
+        }
+        this.kill('melt', 'fire', fi);
         return;
       }
     }
@@ -437,7 +490,18 @@ export class Game {
         ic.state = 'broken';
         ic.timer = 2.5;
         this.shards(ic.x, ic.y + ic.len);
-        this.kill('melt', 'icicle');
+        // Leicht-Modus: Der Zapfen zerbricht auf Flockes Kopf – nur ein Schubs
+        if (this.assist) {
+          const d = Math.sign(p.x - ic.x) || p.facing || 1;
+          p.knock(d);
+          if (this.knockUnsafe(p.x, d)) p.vx = d * 110;
+          this.sound.sfx('crack');
+          this.floatText(this.line('icicle'), p.x, p.y - 110);
+          this.noteFail('icicle', ic);
+          this.giveFailFeedback(0.9);
+          continue;
+        }
+        this.kill('melt', 'icicle', ic);
         return;
       }
     }
@@ -449,6 +513,12 @@ export class Game {
       } else {
         p.x = ex.x - 18;
         if (p.vx > 0) p.vx = -60;
+        // Hilfe: Beim 2. Besuch ohne alle Teile (Leicht-Modus: beim 1.) fliegen sie Flocke nach
+        if (!ex.atDoor) {
+          ex.atDoor = true;
+          ex.visits = (ex.visits || 0) + 1;
+          if (ex.visits >= (this.assist ? 1 : 2)) this.partsFollow();
+        }
         if (this.msgCooldown <= 0) {
           const miss = w.parts.filter((q) => !q.got).map((q) => PART_NAMES[q.id]);
           this.showBanner(`Es fehlt noch: ${miss.join(' und ')}`, 2.8);
@@ -456,7 +526,7 @@ export class Game {
           this.msgCooldown = 3;
         }
       }
-    }
+    } else if (ex.atDoor && p.x < ex.x - 300) ex.atDoor = false;
     // Schnee-Wölkchen beim Rollen
     this.puffT -= dt;
     if (p.onGround && Math.abs(p.vx) > 170 && this.puffT <= 0) {
@@ -630,7 +700,7 @@ export class Game {
     }
     if (p.act && p.act.name === 'sweep' && Math.random() < dt * 14) this.puffs(p.x + 52, p.y + 8, 2, 70);
     for (const fi of this.world.fires) {
-      if (!fi.warned && Math.abs(p.x - fi.x) < 110 && Math.abs(p.y - fi.y) < 170) {
+      if (!fi.warned && !fi.out && Math.abs(p.x - fi.x) < 110 && Math.abs(p.y - fi.y) < 170) {
         fi.warned = true;
         this.floatText('Puh, heiß!', p.x, p.topY() - 30);
       }
@@ -850,7 +920,7 @@ export class Game {
     const p = this.player;
     if (!p || p.alpha <= 0) return;
     const signUp = this.signUp();
-    if (this.say && this.say.t > 0 && !signUp) {
+    if (this.say && this.say.t > 0 && !signUp && p.state !== 'sink' && p.state !== 'melt' && p.state !== 'rescue') {
       const sy = this.say;
       const a = clamp(Math.min(sy.t / 0.15, (sy.dur - sy.t) / 0.3), 0, 1);
       const pop = sy.t < 0.25 ? 0.7 + 0.3 * Math.sin((sy.t / 0.25) * Math.PI * 0.5) * 1.06 : 1;
@@ -970,7 +1040,8 @@ export class Game {
     return side;
   }
 
-  kill(type, cause = '') {
+  /** obj: das Feuer bzw. der Eiszapfen, an dem es passiert ist (für Tipp und Hilfe). */
+  kill(type, cause = '', obj = null) {
     const p = this.player;
     const def = this.world.def;
     p.state = type;
@@ -980,29 +1051,241 @@ export class Game {
     p.onGround = false;
     p.support = null;
     this.deaths++;
+    // Kein fröhlicher Teile-Spruch über dem Platsch
+    this.say = null;
     if (this.world.jumpHint) this.world.jumpHint.jumped = false;
     this.setJumpHint(false);
     if (type === 'sink') {
+      const gp = this.world.gaps.find((q) => p.x > q.x0 - 40 && p.x < q.x1 + 40);
+      if (gp) this.noteFail('pit', gp);
       if (def.pit === 'water') {
         this.splash(p.x, def.waterY);
         this.sound.sfx('splash');
-        this.floatText('Platsch!', p.x, def.waterY - 60);
+        this.floatText(this.line('water'), p.x, def.waterY - 60);
       } else {
         // Der Pfiff beim Fallen (interact) ist hier der Ton – kein zusätzlicher „falsch“-Ton
         if (!this.world.fallWhistle) this.sound.sfx('whistle');
-        this.floatText('Huiii …', p.x, p.y - 160);
+        this.floatText(this.line('chasm'), p.x, p.y - 160);
       }
     } else {
+      if (obj) this.noteFail(cause === 'icicle' ? 'icicle' : 'fire', obj);
       // „Puh, heiß!“ nicht unter „Autsch, zu heiß!“ stehen lassen
       this.particles = this.particles.filter((q) => !(q.kind === 'text' && q.text === 'Puh, heiß!'));
       this.sound.sfx(cause === 'icicle' ? 'crack' : 'sizzle');
       this.steam(p.x, p.y);
-      this.floatText(cause === 'icicle' ? 'Bonk! Aua!' : 'Autsch, zu heiß!', p.x, p.y - 110);
+      this.floatText(this.line(cause === 'icicle' ? 'icicle' : 'fire'), p.x, p.y - 110);
     }
+  }
+
+  /** Ein Spruch aus LINES[key] – nie zweimal hintereinander derselbe. */
+  line(key) {
+    const list = LINES[key];
+    const last = (this.lastLine || (this.lastLine = {}))[key];
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && list[i] === last) i = (i + 1) % list.length;
+    this.lastLine[key] = list[i];
+    return list[i];
+  }
+
+  /**
+   * Fehlversuch an einer Stelle (Grube, Feuer, Eiszapfen) zählen – Vertrag 3.
+   * Normal: 1. Mal „Nochmal!“, 2. Mal ein Tipp, 3. Mal Hilfe. Leicht-Modus: 1. Mal Tipp, 2. Mal Hilfe.
+   * Hilfe: Schneebrücke über kleine Gruben, Schollen/Wolken halten still, Feuer geht aus, Zapfen ist weg.
+   */
+  noteFail(kind, obj) {
+    const need = this.assist ? 2 : 3;
+    const n = (obj.fails = (obj.fails || 0) + 1);
+    let help = null;
+    let tip = kind;
+    if (kind === 'pit') {
+      const over = this.world.platforms.filter((q) => !q.bridge && q.bx < obj.x1 && q.bx + q.w > obj.x0);
+      if (!over.length && obj.x1 - obj.x0 <= 320) help = 'bridge';
+      else if (over.some((q) => q.move)) help = 'still';
+      if (over.some((q) => q.kind === 'cloud')) tip = 'cloud';
+      else if (over.some((q) => q.kind === 'floe' || q.kind === 'iceblock')) tip = 'floe';
+    } else help = kind === 'fire' ? 'out' : 'off';
+    if (help && n >= need && !obj.helped) {
+      obj.helped = true;
+      this.afterFail = { help, obj };
+    } else if (n === need - 1 || (n >= need && (n - need) % 2 === 0)) this.afterFail = { tip };
+    else this.afterFail = { back: true };
+  }
+
+  /** Nach dem Wiedererscheinen (oder beim Schubser – dann wartet der Tipp, bis „Zisch!“ weg ist). */
+  giveFailFeedback(wait = 0) {
+    const f = this.afterFail;
+    this.afterFail = null;
+    if (!f) return;
+    if (f.help) {
+      this.applyHelp(f.help, f.obj);
+    } else if (f.tip) {
+      const list = TIPS[f.tip] || TIPS.pit;
+      const text = list[this.isTouch ? 0 : 1] || list[0];
+      this.say = { text, t: 0.1 - wait, dur: 3.4 };
+      this.ui.say?.(text, 'hint');
+    } else {
+      this.say = { text: this.line('back'), t: 0.2, dur: 1.6 };
+    }
+  }
+
+  applyHelp(help, obj) {
+    const w = this.world;
+    let text = '';
+    let hx = obj.x;
+    let hy = obj.y - 30;
+    if (help === 'bridge') {
+      const y = Math.min(obj.y0, obj.y1);
+      const x = obj.x0 - 8;
+      w.platforms.push({ x, y, w: obj.x1 - obj.x0 + 16, kind: 'bridge', bridge: true, grow: 0, bx: x, by: y, px: x, py: y, dx: 0, dy: 0 });
+      obj.bridge = true;
+      text = 'Eine Schneebrücke für dich!';
+      hx = (obj.x0 + obj.x1) / 2;
+      hy = y - 16;
+    } else if (help === 'still') {
+      const over = w.platforms.filter((q) => q.move && q.bx < obj.x1 && q.bx + q.w > obj.x0);
+      for (const q of over) q.still = true;
+      text = over.some((q) => q.kind === 'cloud') ? 'Die Wolken halten jetzt still!' : 'Die Schollen halten jetzt still!';
+      hx = (obj.x0 + obj.x1) / 2;
+      hy = Math.min(obj.y0, obj.y1);
+    } else if (help === 'out') {
+      obj.out = true;
+      obj.outT = 0;
+      text = 'Der Wind hat das Feuer ausgepustet!';
+      this.puffs(obj.x - 30, obj.y - 30, 14, 160);
+      this.steam(obj.x, obj.y - 10, 10);
+    } else if (help === 'off') {
+      obj.off = true;
+      if (obj.state !== 'broken') {
+        obj.state = 'broken';
+        this.shards(obj.x, obj.top + obj.len);
+      }
+      text = 'Der Eiszapfen ist weg!';
+      hy = obj.top + 30;
+    }
+    this.sound.sfx('rescue');
+    this.sparkle(hx, hy, 18, '#ffffff');
+    this.showBanner(text, 3.2);
+    this.ui.say?.(text, 'banner');
+  }
+
+  /** Leicht-Modus: Flocke fällt nicht hinein, eine Blase trägt ihn zur letzten Laterne zurück. */
+  startRescue() {
+    const p = this.player;
+    const w = this.world;
+    const def = w.def;
+    const gp = w.gaps.find((q) => p.x > q.x0 - 40 && p.x < q.x1 + 40);
+    if (gp) this.noteFail('pit', gp);
+    const tx = this.respawnX;
+    const tg = p.groundTarget.call({ x: tx }, w.ground);
+    p.state = 'rescue';
+    p.stateT = 0;
+    p.vx = 0;
+    p.vy = 0;
+    p.onGround = false;
+    p.support = null;
+    p.carry = 0;
+    this.rescue = { x0: p.x, y0: p.y, x1: tx, y1: tg ? tg.y : p.y, t: 0, dur: clamp(Math.abs(tx - p.x) / 900, 0.9, 1.6) };
+    this.say = null;
+    if (w.jumpHint) w.jumpHint.jumped = false;
+    this.setJumpHint(false);
+    if (def.pit === 'water') {
+      this.splash(p.x, def.waterY);
+      this.sound.sfx('splash');
+    }
+    this.sound.sfx('bubble');
+    this.floatText(this.line('bubble'), p.x, Math.min(p.y, def.waterY) - 90);
+  }
+
+  updateRescue(dt) {
+    const p = this.player;
+    const r = this.rescue;
+    if (!r) {
+      this.placePlayer(this.respawnX);
+      return;
+    }
+    r.t += dt;
+    const u = clamp(r.t / r.dur, 0, 1);
+    const e = u * u * (3 - 2 * u);
+    p.x = r.x0 + (r.x1 - r.x0) * e;
+    // Ruhige Bewegung (calm): flacher Bogen
+    p.y = r.y0 + (r.y1 - r.y0) * e - (this.calm ? 30 : 110) * Math.sin(Math.PI * u);
+    if (u >= 1) {
+      this.rescue = null;
+      this.placePlayer(r.x1);
+      p.inv = 1;
+      p.freeze = PHYS.FREEZE;
+      p.wobV -= 200;
+      this.world.fallWhistle = false;
+      // Blase platzt
+      this.sound.sfx('pop');
+      this.particles.push({ x: p.x, y: p.y - 20, vx: 0, vy: 0, g: 0, life: 0.35, max: 0.35, size: 40, grow: 40, color: '#ffffff', kind: 'ring' });
+      this.sparkle(p.x, p.y - 30, 16, '#ffffff');
+      this.giveFailFeedback();
+    }
+  }
+
+  /** Seifenblase um Flocke (Weltkoordinaten, nach Flocke gezeichnet). */
+  drawRescue(ctx, p) {
+    const r = this.rescue;
+    if (!r) return;
+    const top = p.topY();
+    const k = clamp(r.t / 0.2, 0, 1);
+    const rad = ((p.y + PHYS.R - top) / 2 + 14) * (0.6 + 0.4 * k);
+    A.rescueBubble(ctx, p.x, (p.y + PHYS.R + top) / 2, rad, this.t, k);
+  }
+
+  /** Leicht-Modus: Das Feuer schubst Flocke nur zurück. */
+  fireBump(fi) {
+    const p = this.player;
+    const d = Math.sign(p.x - fi.x) || -1;
+    p.knock(d);
+    p.vx = d * 300;
+    if (this.knockUnsafe(p.x, d)) p.vx = d * 110;
+    fi.bumpT = 0.6;
+    this.particles = this.particles.filter((q) => !(q.kind === 'text' && q.text === 'Puh, heiß!'));
+    this.sound.sfx('sizzle');
+    this.steam(p.x, p.y, 8);
+    this.floatText(this.line('bump'), p.x, p.y - 110);
+    this.noteFail('fire', fi);
+    this.giveFailFeedback(0.9);
+  }
+
+  /** Hilfe: Fehlende Teile fliegen Flocke bis kurz vor das Iglu nach. */
+  partsFollow() {
+    const w = this.world;
+    const ex = w.exit;
+    const miss = w.parts.filter((q) => !q.got && !q.follow);
+    if (!miss.length) return;
+    miss.forEach((pt, i) => {
+      const x = ex.x - 140 - i * 60;
+      const gy = w.ground.heightAt(x) ?? ex.y;
+      pt.follow = { x0: pt.x, y0: pt.y, x1: x, y1: gy - 60, t: 0, dur: clamp(Math.abs(x - pt.x) / 1500, 0.9, 2) };
+    });
+    const plural = miss.length > 1 || miss[0].id === 'augen' || miss[0].id === 'knoepfe';
+    const text = `Hui! ${miss.map((q) => PART_NAMES[q.id]).join(' und ')} ${plural ? 'fliegen' : 'fliegt'} dir nach!`;
+    this.showBanner(text, 3.2, miss[0].id);
+    this.ui.say?.(text, 'hint');
+    this.sound.sfx('rescue');
+    this.msgCooldown = 3.5;
+  }
+
+  updateFollow(pt, dt) {
+    const f = pt.follow;
+    if (f.t >= f.dur) return;
+    f.t = Math.min(f.dur, f.t + dt);
+    const u = f.t / f.dur;
+    const e = u * u * (3 - 2 * u);
+    pt.x = f.x0 + (f.x1 - f.x0) * e;
+    pt.y = f.y0 + (f.y1 - f.y0) * e - (this.calm ? 30 : 120) * Math.sin(Math.PI * u);
+    if (Math.random() < dt * 30) this.sparkle(pt.x, pt.y, 1, '#fff3a8');
   }
 
   updateDeath(dt) {
     const p = this.player;
+    if (p.state === 'rescue') {
+      this.updateRescue(dt);
+      return;
+    }
     p.stateT += dt;
     if (p.state === 'sink') {
       p.y += 70 * dt;
@@ -1019,6 +1302,7 @@ export class Game {
       this.world.fallWhistle = false;
       this.sound.sfx('respawn');
       this.sparkle(p.x, p.y - 30, 16, '#ffffff');
+      this.giveFailFeedback();
     }
   }
 
@@ -1038,19 +1322,71 @@ export class Game {
     return w.fires.some((f) => (f.x - x) * d > 0 && (f.x - x) * d < 280);
   }
 
-  /** Sprung-Tutorial: Sprungknopf pulsiert, bis Flocke vor der ersten Grube springt. */
+  /**
+   * Lern-Bremse: An der ersten Grube (L1) und am ersten Feuer (L2) hält Flocke auf dem Boden kurz davor an,
+   * bis das Kind einmal drübergesprungen ist (danach nie wieder, auch nicht beim Wiederholen).
+   */
+  updateTeach(dt) {
+    const p = this.player;
+    const tc = this.world.teach;
+    this.teachHold = false;
+    if (!tc || tc.done) return;
+    if (this.learned?.[tc.type] || (tc.gap && tc.gap.bridge) || (tc.fire && tc.fire.out)) {
+      tc.done = true;
+      return;
+    }
+    if (p.x > tc.cross) {
+      tc.done = true;
+      (this.learned || (this.learned = {}))[tc.type] = true;
+      this.ui.learned?.(tc.type);
+      return;
+    }
+    const gx = tc.x - tc.stop;
+    // Sprung an der Haltestelle heißt „rüber!“: Flocke nimmt Schwung mit, auch wenn nur ⬆ gedrückt wurde
+    if (tc.caught && p.jumpT === 0 && !p.onGround && Math.abs(p.x - gx) < 20 && !this.input.left) {
+      p.vx = Math.max(p.vx, 200);
+      p.carry = 1;
+    }
+    if (p.onGround && p.x > gx && p.x < tc.x) {
+      // nie weiter nach vorn, sanft zurück zur Haltestelle (ein Sprung von hier klappt ganz normal)
+      if (p.vx > 0) p.vx = 0;
+      p.x = Math.max(gx, p.x - 240 * dt);
+      if (!tc.caught) {
+        tc.caught = true;
+        tc.waitT = 0;
+        p.wobV -= 150;
+        if (tc.fire) tc.fire.warned = true;
+        const text = TEACH_SAY[tc.type][this.isTouch ? 0 : 1];
+        this.say = { text, t: 0.1, dur: 3.5 };
+        this.ui.say?.(text, 'hint');
+        this.sound.sfx('pop');
+      }
+    }
+    if (tc.caught && p.x > gx - 150) {
+      this.teachHold = true;
+      // Steht Flocke weiter da, kommt der Hinweis nach ein paar Sekunden noch einmal
+      tc.waitT += dt;
+      if (!this.say && tc.waitT > 5) {
+        tc.waitT = 0;
+        this.say = { text: TEACH_SAY[tc.type][this.isTouch ? 0 : 1], t: 0.1, dur: 3 };
+      }
+    }
+  }
+
+  /** Sprung-Tutorial: Sprungknopf pulsiert, bis Flocke vor der ersten Grube springt (und solange die Lern-Bremse hält). */
   updateJumpHint() {
     const p = this.player;
     const w = this.world;
     const zone = w.def.jumpHint;
     if (!zone) {
-      this.setJumpHint(false);
+      this.setJumpHint(!!this.teachHold);
       return;
     }
     const h = w.jumpHint || (w.jumpHint = { jumped: false, done: false });
-    if (p.jumpT < 0.1) h.jumped = true;
+    // nur Sprünge in der Lern-Zone zählen (nicht der Sprung zur goldenen Flocke am Start)
+    if (p.jumpT < 0.1 && p.x > zone.from) h.jumped = true;
     if (p.x > zone.to) h.done = true;
-    this.setJumpHint(!h.done && !h.jumped && p.x > zone.from && p.state === 'play');
+    this.setJumpHint(!!this.teachHold || (!h.done && !h.jumped && p.x > zone.from && p.state === 'play'));
   }
 
   setJumpHint(on) {
@@ -1093,7 +1429,10 @@ export class Game {
   updateExit(dt) {
     const p = this.player;
     const ex = this.world.exit;
-    if (this.exitT === 0) this.exitFrom = p.x;
+    if (this.exitT === 0) {
+      this.exitFrom = p.x;
+      this.exitFromY = p.y;
+    }
     this.exitT += dt;
     // Flocke rollt durch die Tür ins Iglu: zur Türmitte und dabei kleiner (er rollt nach hinten hinein)
     const u = clamp(this.exitT / 0.7, 0, 1);
@@ -1102,6 +1441,10 @@ export class Game {
     p.roll += (nx - p.x) / PHYS.R + dt * 4 * (1 - u);
     p.x = nx;
     p.vx = 120 * (1 - u);
+    // Ins Iglu gesprungen? Dann schwebt Flocke dabei hinunter zur Tür (nicht im Himmel stehen bleiben)
+    const doorY = (this.world.ground.heightAt(ex.x - 4) ?? ex.y) - PHYS.R;
+    p.y = this.exitFromY + (doorY - this.exitFromY) * e;
+    p.vy = 0;
     const kEnd = Math.min(0.6, 32 / Math.max(1, p.y + PHYS.R - p.topY()));
     this.exitK = 1 - (1 - kEnd) * e;
     if (this.exitT > 0.75) p.alpha = Math.max(0, 1 - (this.exitT - 0.75) * 3);
@@ -1219,6 +1562,7 @@ export class Game {
           break;
         }
         case 'broken':
+          if (ic.off) break; // Hilfe: dieser Zapfen wächst nicht nach
           ic.timer -= dt;
           if (ic.timer <= 0) {
             ic.state = 'grow';
@@ -1244,7 +1588,9 @@ export class Game {
   camLimits() {
     const def = this.world.def;
     const viewBottom = def.waterY + (def.pit === 'water' ? 70 : 60);
-    const max = viewBottom - this.H;
+    // Touch: etwas tiefer schauen, damit Landeplätze nicht unter den Daumen liegen (nicht in der Höhle: Zapfen oben)
+    const band = this.isTouch && this.player && !this.world.ceiling && this.state !== 'menu' && this.state !== 'finale' ? this.touchBand || 0 : 0;
+    const max = viewBottom + band - this.H;
     const min = Math.min(def.top, max);
     return { min, max };
   }
@@ -1255,6 +1601,8 @@ export class Game {
     const lim = this.camLimits();
     const tx = clamp(p.x - this.W * 0.4 + p.facing * this.W * 0.06, 0, Math.max(0, w.length - this.W));
     let ty = p.y - this.H * 0.6;
+    // Touch (kleine Handys): Flocke nicht hinter die Daumen-Knöpfe rutschen lassen
+    if (this.isTouch && this.touchTop && !w.ceiling) ty = Math.max(ty, p.y + PHYS.R + 14 - this.touchTop);
     const top = p.topY();
     // Kopf nicht unter das Banner: dann mehr Platz oben, und steckt er schon darunter, schneller nachziehen
     const m = this.banner ? this.bannerBottom() + 12 : 80;
@@ -1460,7 +1808,7 @@ export class Game {
     for (const c of w.checkpoints) if (c.x > x0 - 100 && c.x < x1 + 100) A.lanternPost(ctx, c.x, c.y + 3, c.lit, t);
     for (const s of w.signs) if (s.x > x0 - 80 && s.x < x1 + 80) A.signPost(ctx, s.x, s.y + 3, s.icon || '!');
     for (const s of w.springs) if (s.x > x0 - 80 && s.x < x1 + 80) A.trampoline(ctx, s.x, s.y + 2, s.sq);
-    for (const f of w.fires) if (f.x > x0 - 120 && f.x < x1 + 120) A.campfire(ctx, f.x, f.y + 2, t);
+    for (const f of w.fires) if (f.x > x0 - 120 && f.x < x1 + 120) A.campfire(ctx, f.x, f.y + 2, t, f.out ? f.outT ?? 1 : 0);
 
     for (const f of w.flakes) {
       if (f.got || f.x < x0 - 30 || f.x > x1 + 30) continue;
@@ -1485,6 +1833,7 @@ export class Game {
       else this.drawIceReflection(ctx, p, t);
       this.drawShadow(ctx, p);
       p.draw(ctx, t, this.look);
+      if (p.state === 'rescue') this.drawRescue(ctx, p);
       if (entering) ctx.restore();
     }
     this.drawParticles(ctx);

@@ -1054,14 +1054,16 @@ function flame(ctx, x, y, w, h, col, sway) {
   ctx.fill();
 }
 
-export function campfire(ctx, x, y, t) {
+/** out: 0 = brennt, 1 = ausgepustet (Hilfe) – dazwischen geht das Feuer langsam aus. */
+export function campfire(ctx, x, y, t, out = 0) {
   const fl = Math.sin(t * 13 + x) * 0.5 + Math.sin(t * 21 + x * 2) * 0.5;
+  const on = 1 - Math.min(1, Math.max(0, out || 0));
   // geschmolzener Schnee rund ums Feuer
   ctx.fillStyle = 'rgba(120,170,230,0.35)';
   ctx.beginPath();
   ctx.ellipse(x, y + 2, 46, 6, 0, 0, TAU);
   ctx.fill();
-  glow(ctx, x, y - 22, 90, 'rgba(255,165,60,0.5)', 0.85 + fl * 0.1);
+  if (on > 0) glow(ctx, x, y - 22, 90, 'rgba(255,165,60,0.5)', (0.85 + fl * 0.1) * on);
   // Steine
   ctx.fillStyle = '#7d8397';
   for (const dx of [-24, -12, 0, 12, 24]) {
@@ -1079,10 +1081,21 @@ export function campfire(ctx, x, y, t) {
   ctx.moveTo(x + 20, y - 2);
   ctx.lineTo(x - 16, y - 14);
   ctx.stroke();
+  if (on < 1) {
+    // Ausgepustet: nur noch graue Rauchwölkchen steigen auf
+    for (let i = 0; i < 2; i++) {
+      const p = (t * 0.35 + i * 0.5 + x * 0.001) % 1;
+      ctx.fillStyle = `rgba(120,130,150,${(0.35 * (1 - p) * (1 - on)).toFixed(3)})`;
+      circle(ctx, x + Math.sin(p * 5 + i * 2) * 6, y - 14 - p * 46, 5 + p * 7);
+      ctx.fill();
+    }
+    if (on <= 0) return;
+  }
   // Flammen
-  flame(ctx, x, y - 6, 30, 50 + fl * 6, '#ff6f1a', fl * 3);
-  flame(ctx, x - 1, y - 7, 21, 37 + fl * 5, '#ffad1f', -fl * 2.5);
-  flame(ctx, x, y - 8, 11, 22 + fl * 3, '#fff0a0', fl * 1.5);
+  flame(ctx, x, y - 6, 30 * (0.5 + on * 0.5), (50 + fl * 6) * on, '#ff6f1a', fl * 3);
+  flame(ctx, x - 1, y - 7, 21 * (0.5 + on * 0.5), (37 + fl * 5) * on, '#ffad1f', -fl * 2.5);
+  flame(ctx, x, y - 8, 11 * (0.5 + on * 0.5), (22 + fl * 3) * on, '#fff0a0', fl * 1.5);
+  if (on < 0.9) return;
   // flirrende Hitze über dem Feuer
   ctx.save();
   ctx.strokeStyle = 'rgba(255,255,255,0.25)';
@@ -1414,6 +1427,9 @@ export function platformRopes(ctx, p) {
 export function platformArt(ctx, p, t) {
   const { x, y, w, kind } = p;
   switch (kind) {
+    case 'bridge':
+      snowBridge(ctx, p, t);
+      break;
     case 'wood': {
       ctx.fillStyle = '#a06c3e';
       rr(ctx, x, y, w, 14, 4);
@@ -1532,4 +1548,109 @@ export function platformArt(ctx, p, t) {
       ctx.fill();
     }
   }
+}
+
+/** Hilfe-Schneebrücke über einer Grube (p.grow 0..1: wächst von der Mitte aus). */
+export function snowBridge(ctx, p, t) {
+  const { x, y, w } = p;
+  const k = p.grow ?? 1;
+  if (k <= 0) return;
+  const cx = x + w / 2;
+  ctx.save();
+  ctx.translate(cx, y);
+  ctx.scale(k, 1);
+  ctx.translate(-cx, -y);
+  // Bogen: an den Enden dick, in der Mitte schlank
+  const g = ctx.createLinearGradient(0, y, 0, y + 40);
+  g.addColorStop(0, '#eef6ff');
+  g.addColorStop(1, '#8fb4df');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + 40);
+  ctx.quadraticCurveTo(cx, y + 2, x, y + 40);
+  ctx.closePath();
+  ctx.fill();
+  // Eisblöcke im Bogen
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 1; i < 5; i++) {
+    const bx = x + (w * i) / 5;
+    ctx.moveTo(bx, y + 7);
+    ctx.lineTo(bx, y + 40 - 76 * (i / 5) * (1 - i / 5) - 2);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(80,125,190,0.8)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x + w, y + 40);
+  ctx.quadraticCurveTo(cx, y + 2, x, y + 40);
+  ctx.stroke();
+  // kleine Eiszapfen unter dem Bogen
+  ctx.fillStyle = 'rgba(225,242,255,0.95)';
+  for (let i = 1; i < 6; i++) {
+    const u = i / 6;
+    const ix = x + w * u;
+    const iy = y + 40 - 76 * u * (1 - u);
+    const len = 6 + ((i * 7) % 5) * 2;
+    ctx.beginPath();
+    ctx.moveTo(ix - 3, iy - 1);
+    ctx.lineTo(ix + 3, iy - 1);
+    ctx.lineTo(ix, iy + len);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // weiche Schneedecke oben
+  ctx.fillStyle = '#ffffff';
+  rr(ctx, x - 6, y - 6, w + 12, 12, 6);
+  ctx.fill();
+  // Glitzern
+  for (let i = 0; i < 4; i++) {
+    const a = 0.5 + 0.5 * Math.sin(t * 3 + i * 1.9);
+    ctx.fillStyle = `rgba(190,230,255,${(0.9 * a).toFixed(3)})`;
+    circle(ctx, x + 14 + ((w - 28) * (i + 0.5)) / 4, y - 1, 1.8);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Seifenblase, in der Flocke im Leicht-Modus aus der Grube schwebt. */
+export function rescueBubble(ctx, x, y, r, t, a = 1) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha *= a;
+  const wob = Math.sin(t * 6) * 0.04;
+  ctx.translate(x, y);
+  ctx.scale(1 + wob, 1 - wob);
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+  g.addColorStop(0, 'rgba(255,255,255,0.08)');
+  g.addColorStop(0.7, 'rgba(205,232,255,0.16)');
+  g.addColorStop(1, 'rgba(170,210,255,0.42)');
+  ctx.fillStyle = g;
+  circle(ctx, 0, 0, r);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // Regenbogen-Schimmer
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (const [c, a0, a1] of [['rgba(255,160,220,0.55)', 0.2, 1.1], ['rgba(140,235,215,0.55)', 1.3, 2.2], ['rgba(255,225,140,0.5)', 4.9, 5.6]]) {
+    ctx.strokeStyle = c;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 4, a0 + t * 0.6, a1 + t * 0.6);
+    ctx.stroke();
+  }
+  // Glanzlicht oben links
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.74, 3.65, 4.45);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  circle(ctx, -r * 0.18, -r * 0.72, Math.max(2, r * 0.06));
+  ctx.fill();
+  ctx.restore();
 }
