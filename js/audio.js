@@ -511,6 +511,16 @@ export class Sound {
       case 'click':
         this.tone({ freq: 900, dur: 0.05, vol: 0.06, type: 'triangle' });
         break;
+      case 'pieps': {
+        // Pieps, das Rotkehlchen: „Tschilp!“ – arg 1 = aufgeregt (mehr und höhere Triller)
+        const n = arg === 1 ? 4 : 2;
+        for (let i = 0; i < n; i++) {
+          const up = i % 2 ? 300 : 0;
+          this.tone({ freq: 2800 + up, slide: 3700 + up, dur: 0.06, vol: 0.05, when: i * 0.09 });
+        }
+        this.tone({ freq: 4200, slide: 3000, dur: 0.09, vol: 0.045, when: n * 0.09 });
+        break;
+      }
       case 'pop':
         // kleines Blubb (Knöpfe, Blasen)
         this.tone({ freq: 380, slide: 1250, dur: 0.07, vol: 0.08, attack: 0.002 });

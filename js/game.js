@@ -1,7 +1,7 @@
 // Das eigentliche Spiel: Spielschleife, Regeln, Kamera und Zeichnen.
 import { World } from './world.js';
 import { Player, PHYS } from './player.js';
-import { LEVELS, PART_NAMES, PART_QUOTES } from './levels.js';
+import { LEVELS, PART_NAMES, PART_QUOTES, PART_ACC, MISHAP_LINES, IDLE_LINES } from './levels.js';
 import * as A from './art.js';
 import { buildBackground, drawBackground } from './bg.js';
 import { clamp, TAU, dist2 } from './util.js';
@@ -26,12 +26,8 @@ const TEACH_SAY = {
   fire: ['Halt, heiß! Tipp auf ⬆ und spring drüber!', 'Halt, heiß! Drück ↑ und spring drüber!'],
 };
 // Abwechslung bei Missgeschicken: nie zweimal hintereinander derselbe Spruch
+// (water/chasm/fire/icicle/back stehen als MISHAP_LINES in levels.js)
 const LINES = {
-  water: ['Platsch!', 'Blubb, blubb!', 'Huch, nass!'],
-  chasm: ['Huiii …', 'Hiiilfe!', 'Uiuiui …'],
-  fire: ['Autsch, zu heiß!', 'Ich schmelze!', 'Tropf, tropf …'],
-  icicle: ['Bonk! Aua!', 'Au, mein Kopf!', 'Klonk!'],
-  back: ['Nochmal!', 'Auf ein Neues!', 'Ich bin wieder da!', 'Jetzt aber!'],
   bubble: ['Hoppla!', 'Huch, eine Blase!', 'Blubb!'],
   bump: ['Zisch! Zu heiß!', 'Uff, heiß!'],
 };
@@ -290,6 +286,8 @@ export class Game {
     const p = this.player;
     p.animate(dt, this.world, this.input.left || this.input.right || this.input.jumpHeld);
     this.updateJuice(dt);
+    this.updateTalk(dt);
+    this.updatePieps(dt);
     const camX0 = this.cam.x;
     this.updateCamera(dt);
     this.updateSnow(dt, this.cam.x - camX0);
@@ -298,6 +296,10 @@ export class Game {
     for (const s of this.world.signs) {
       const near = Math.abs(p.x - s.x) < (s.range || 150) && p.state === 'play' && !(p.y > s.maxY);
       s.show = clamp(s.show + (near ? dt * 5 : -dt * 4), 0, 1);
+      if (s.show > 0.5 && !s.spoken) {
+        s.spoken = true;
+        this.ui.say?.((this.isTouch && s.sayTouch) || s.say || (this.isTouch && s.touch) || s.text, 'sign');
+      }
     }
     if (this.banner) {
       this.banner.t += dt;
@@ -405,11 +407,12 @@ export class Game {
     for (const pt of w.parts) {
       if (!pt.got && !pt.nudged && p.x > pt.x + 300) {
         pt.nudged = true;
-        this.showBanner(`Huch, ${PART_NAMES[pt.id]} vergessen! Roll zurück ←`, 3.2, pt.id);
+        this.showBanner(`Huch, ${PART_ACC[pt.id]} vergessen! Roll zurück ←`, 3.2, pt.id);
+        this.ui.say?.(`Huch, ${PART_ACC[pt.id]} vergessen! Roll zurück.`, 'banner');
         this.sound.sfx('pop');
       }
     }
-    // Geheime goldene Schneeflocke
+    // Geheime Goldflocke
     const gd = w.gold;
     if (gd && !gd.got && hitCircles(circles, gd.x, gd.y, 16)) {
       gd.got = true;
@@ -417,8 +420,9 @@ export class Game {
       this.sound.sfx('gold');
       this.sparkle(gd.x, gd.y, 30, '#ffd24a');
       this.sparkle(gd.x, gd.y, 12, '#ffffff');
-      this.showBanner('Goldene Schneeflocke!', 2.8);
+      this.showBanner('Goldflocke gefunden!', 2.8, 'gold');
       this.addShake?.(3);
+      this.goldFound();
     }
     for (const c of w.checkpoints) {
       if (!c.lit && p.x > c.x - 10) {
@@ -527,8 +531,11 @@ export class Game {
           if (ex.visits >= (this.assist ? 1 : 2)) this.partsFollow();
         }
         if (this.msgCooldown <= 0) {
-          const miss = w.parts.filter((q) => !q.got).map((q) => PART_NAMES[q.id]);
-          this.showBanner(`Es fehlt noch: ${miss.join(' und ')}`, 2.8);
+          const miss = w.parts.filter((q) => !q.got);
+          const n = miss.length;
+          const txt = n === 1 ? `Flocke braucht noch ${PART_ACC[miss[0].id]}!` : `Flocke braucht noch ${['', 'ein', 'zwei', 'drei'][n] || n} Teile!`;
+          this.showBanner(txt, 2.8, miss[0].id);
+          this.ui.say?.(txt, 'banner');
           this.sound.sfx('deny');
           this.msgCooldown = 3;
         }
@@ -578,15 +585,38 @@ export class Game {
       p.support = null;
       p.springing = true;
     }
-    const react = { armR: 'wave', hut: 'hat', besen: 'sweep' }[pt.id];
+    // Arme: Winken geht nur mit dem rechten Arm; der Spruch zählt die Arme (egal, welcher zuerst kommt)
+    const arm = pt.id === 'armL' || pt.id === 'armR';
+    const react = arm ? (p.parts.has('armR') ? 'wave' : null) : { hut: 'hat', besen: 'sweep' }[pt.id];
     if (react) p.playAct(react);
-    const quote = PART_QUOTES[pt.id];
+    const quote = arm ? PART_QUOTES[p.parts.has('armL') && p.parts.has('armR') ? 'armR' : 'armL'] : PART_QUOTES[pt.id];
     if (quote) this.say = { text: quote, t: -0.3, dur: 2.6 };
+    this.piepsCheer('part');
     // Teil fliegt in sein Fach oben im HUD
     this.flyers.push({ id: pt.id, slot: this.world.parts.indexOf(pt), sx: pt.x - this.cam.x, sy: pt.y - this.cam.y, t: 0 });
     const left = this.world.parts.filter((q) => !q.got).length;
     const extra = left === 0 ? ' Jetzt ab ins Iglu!' : '';
     this.showBanner(`${PART_NAMES[pt.id]} gefunden!${extra}`, 3, pt.id);
+    this.ui.say?.([`${PART_NAMES[pt.id]} gefunden!`, quote, extra.trim()].filter(Boolean).join(' '), 'part');
+  }
+
+  /** Goldflocke gefunden: Flocke staunt, Pieps jubelt auf seinem Kopf; beim ersten Mal sagt ein Banner, wofür sie gut ist. */
+  goldFound() {
+    const pieps = this.piepsCheer('gold');
+    const met = this.piepsMet || !!this.learned?.pieps;
+    const text = pieps && !met ? 'Wow! Danke, Pieps!' : 'Wow, die glänzt ja!';
+    if (pieps && !met) this.piepsMeet();
+    this.say = { text, t: 0.2, dur: 2.4 };
+    let spoken = 'Goldflocke gefunden!';
+    if (!this.goldTold && !this.learned?.gold) {
+      this.goldTold = true;
+      const n = LEVELS.filter((l) => l.gold).length;
+      const tip = `Sammle alle ${n} für den Gold-Schal!`;
+      this.showBanner(tip, 2.8, 'gold', true);
+      spoken += ` ${tip}`;
+      this.ui.learned?.('gold');
+    }
+    this.ui.say?.(spoken, 'gold');
   }
 
   /** Stelle am Körper, an der ein Teil sitzt (relativ zur Mitte der unteren Kugel). */
@@ -715,6 +745,68 @@ export class Game {
     }
   }
 
+  /** Zufälliger Spruch aus MISHAP_LINES[key], LINES[key] oder IDLE_LINES ('idle') – nie zweimal hintereinander derselbe. */
+  line(key) {
+    const list = key === 'idle' ? IDLE_LINES : MISHAP_LINES[key] || LINES[key];
+    if (!list || !list.length) return '';
+    const last = (this.lastLine || (this.lastLine = {}))[key];
+    let s = list[Math.floor(Math.random() * list.length)];
+    if (list.length > 1 && s === last) s = list[(list.indexOf(s) + 1) % list.length];
+    this.lastLine[key] = s;
+    return s;
+  }
+
+  /**
+   * Flocke redet von sich aus (sparsam): Sprüche an bestimmten Orten (mit Höhlen-Echo), nach langem
+   * Stillstand, und bei Wiederholung eines Levels flüstert er das Rätsel zur Goldflocke.
+   */
+  updateTalk(dt) {
+    const p = this.player;
+    const w = this.world;
+    if (!p || !w || this.state !== 'play') return;
+    const tk = w.talk || (w.talk = { echo: [], riddle: false, idle: false });
+    // Echo in der Höhle: kommt etwas später und weiter hinten leiser zurück
+    for (let i = tk.echo.length - 1; i >= 0; i--) {
+      const e = tk.echo[i];
+      e.t -= dt;
+      if (e.t > 0) continue;
+      tk.echo.splice(i, 1);
+      const k = this.uiK || 1;
+      this.particles.push({ x: p.x + e.dx, y: p.topY() - 50, vx: 0, vy: -25, g: 0, life: 1.4, max: 1.4, size: Math.round(e.size * k), color: 'rgba(225,235,255,0.85)', kind: 'text', text: e.text });
+    }
+    if (p.state !== 'play') return;
+    const free = !this.say && !this.signUp();
+    // Rätsel zur Goldflocke, wenn das Level schon geschafft ist, die Goldflocke aber noch fehlt:
+    // Flocke flüstert es, sobald er in die Nähe der Goldflocke kommt (L1: gleich am Anfang).
+    const gd = w.gold;
+    if (!tk.riddle && gd && p.x > gd.x - 700 && this.levelT > 1) {
+      const info = this.ui.levelInfo?.(this.levelIdx);
+      const hint = w.def.goldHint;
+      if (!info || !info.played || info.gold || !hint || gd.got || p.x > gd.x + 450) tk.riddle = true;
+      else if (!this.say) {
+        tk.riddle = true;
+        // darf länger auf ein Schild warten als andere Sprüche
+        this.say = { text: hint, t: 0, dur: 3.4, wait: -4 };
+        this.ui.say?.(hint, 'gold');
+      }
+    }
+    for (const q of w.quips || []) {
+      if (q.done || p.x < q.x) continue;
+      // falsches Teil oder schon zu weit weg: dann passt der Spruch nicht mehr
+      if ((q.has && !p.parts.has(q.has)) || p.x > q.x + 260) q.done = true;
+      if (q.done || !free) continue;
+      q.done = true;
+      this.say = { text: q.text, t: 0, dur: 2.2, wait: 3 };
+      if (q.echo) tk.echo = [{ t: 0.9, dx: 150, size: 19, text: 'Hallo-o-o …' }, { t: 1.7, dx: 270, size: 15, text: '… o-o-o …' }];
+    }
+    // Lange nichts los? Flocke meldet sich (einmal pro Pause)
+    if (p.idleT < 1) tk.idle = false;
+    else if (p.idleT > 15 && !tk.idle && free) {
+      tk.idle = true;
+      this.say = { text: this.line('idle'), t: 0, dur: 2.6 };
+    }
+  }
+
   /** Feuerwerk-Rakete platzt. */
   firework(x, y, quiet) {
     const pal = ['#ff6b6b', '#ffd93b', '#6bd88a', '#5ab0ff', '#c58bff', '#ff9ad5'];
@@ -822,6 +914,7 @@ export class Game {
     }
     p.facing = Math.sin(f.t * 1.2 + 0.6) >= 0 ? 1 : -1;
     p.animate(dt, null, true);
+    this.updatePieps(dt);
     // Raketen steigen auf und platzen
     f.fw -= dt;
     if (f.fw <= 0) {
@@ -974,7 +1067,7 @@ export class Game {
     const w = think ? 76 : ctx.measureText(text).width + 28;
     const h = think ? 46 : 38;
     const px = p.x - this.cam.x;
-    const top = p.topY() - this.cam.y;
+    const top = p.topY() - this.cam.y - (this.piepsOnHead() ? 26 : 0);
     const hudB = Math.max(12 + (sf.t || 0) + 60 * k, this.hudBottom || 0);
     const minY = (this.banner ? this.bannerBottom() : hudB) + 8;
     const above = top - (think ? 30 : 18) * k - h * k;
@@ -1083,16 +1176,6 @@ export class Game {
       this.steam(p.x, p.y);
       this.floatText(this.line(cause === 'icicle' ? 'icicle' : 'fire'), p.x, p.y - 110);
     }
-  }
-
-  /** Ein Spruch aus LINES[key] – nie zweimal hintereinander derselbe. */
-  line(key) {
-    const list = LINES[key];
-    const last = (this.lastLine || (this.lastLine = {}))[key];
-    let i = Math.floor(Math.random() * list.length);
-    if (list.length > 1 && list[i] === last) i = (i + 1) % list.length;
-    this.lastLine[key] = list[i];
-    return list[i];
   }
 
   /**
@@ -1507,6 +1590,290 @@ export class Game {
         if (c.y < this.cam.y - 300) c.state = 'gone';
       }
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Pieps, das Rotkehlchen: Flockes Freund. Sitzt bei der Goldflocke und zeigt sie, wenn Flocke
+  // in der Nähe ist, jubelt bei Teilen und Goldflocke, wartet dann auf dem Iglu und landet im Finale
+  // auf Flockes Hut. Nur Optik: keine Berührung, versperrt nichts.
+  // ---------------------------------------------------------------------
+  /** Ist ein Weltpunkt im Bild? m > 0: auch knapp daneben, m < 0: deutlich drin. */
+  piepsInView(x, y, m = 0) {
+    return x > this.cam.x - m && x < this.cam.x + this.W + m && y > this.cam.y - m && y < this.cam.y + this.H + m;
+  }
+
+  /** Wo Pieps auf Flocke sitzt: oben auf Kopf oder Hut – so, wie Flocke gerade gezeichnet wird. */
+  piepsSeat(p) {
+    const R = PHYS.R;
+    const has = (id) => p.parts.has(id);
+    const wob = p.wob || 0;
+    const midC = -14 + wob * 0.5;
+    const headC = has('bauch') ? midC - 26 + wob * 0.5 : -10 + wob * 0.5;
+    let lx = 0;
+    let ly = 0;
+    let ox = 0;
+    let oy = -R + 1;
+    if (has('kopf') || has('bauch')) {
+      if (!has('kopf')) ly = midC - 17;
+      else if (has('hut')) {
+        lx = (p.look || 0) * 1.5 + (p.hatLift || 0) * 3;
+        ly = headC - 28 - (p.hatLift || 0) * 10;
+      } else ly = headC - 13;
+      // Oberkörper ist um den Drehpunkt über der Kugel geneigt (wie in drawSnowman)
+      const c = Math.cos(p.lean || 0);
+      const s = Math.sin(p.lean || 0);
+      ox = lx * c - ly * s;
+      oy = -R + 3 + lx * s + ly * c;
+    }
+    const sq = p.state === 'melt' ? 0 : p.sq || 0;
+    return { x: p.x + ox * (1 - sq * 0.6), y: p.y + R + (oy - R) * (1 + sq) };
+  }
+
+  /** Pieps fliegt im Bogen zu (tx, ty); seat = Ziel ist Flockes Kopf (bewegt sich mit). */
+  piepsFly(pi, tx, ty, next, seat = false, speed = 330) {
+    if (seat) ({ x: tx, y: ty } = this.piepsSeat(this.player));
+    const d = Math.hypot(tx - pi.x, ty - pi.y);
+    pi.mode = 'fly';
+    pi.hop = 0;
+    pi.fl = { sx: pi.x, sy: pi.y, tx, ty, cx: (pi.x + tx) / 2, cy: Math.min(pi.y, ty) - 40 - d * 0.15, u: 0, dur: clamp(d / speed, 0.45, 2.2), next, seat };
+  }
+
+  /** Pieps fliegt voraus zum Iglu: erst schräg nach oben aus dem Bild, dann wartet er dort. */
+  piepsAhead(pi) {
+    if (!this.piepsInView(pi.x, pi.y, 40)) {
+      this.piepsLand(pi, 'off');
+      return;
+    }
+    // erst flach über Flocke hinweg, dann rechts oben aus dem Bild – das Kind sieht, wohin es geht
+    this.piepsFly(pi, Math.max(pi.x + 420, this.player.x + this.W * 0.6), this.cam.y - 60, 'off', false, 520);
+    pi.fl.cx = pi.fl.tx - 160;
+    pi.fl.cy = Math.min(pi.y, this.player.topY() - 40);
+  }
+
+  /** Flug zu Ende: je nach Ziel weiter kreisen, sitzen oder auf Flocke landen. */
+  piepsLand(pi, next) {
+    const gd = this.world.gold;
+    pi.hop = 0;
+    if (next === 'circle' && gd && !gd.got) {
+      pi.mode = 'circle';
+      pi.ct = 0;
+      pi.ca = Math.atan2(pi.y - gd.y - 10, pi.x - gd.x);
+    } else if (next === 'head') {
+      pi.mode = 'head';
+      pi.headT = 2.6;
+      this.sound.sfx('pieps', 1);
+    } else if (next === 'hat') {
+      pi.mode = 'hat';
+      this.sound.sfx('pieps', 1);
+      this.piepsText('Tschilp!', pi.x, pi.y - 56);
+    } else if (next === 'off' && this.piepsInView(pi.x, pi.y, 10)) {
+      // noch zu sehen (Kamera ist mitgekommen): weiter nach oben aus dem Bild
+      this.piepsFly(pi, pi.x + 300, this.cam.y - 120, 'off');
+    } else if (next === 'off' && this.piepsInView(pi.ix, pi.iy, 80)) {
+      // Iglu schon im Bild: von oben rechts einfliegen statt aufzutauchen
+      pi.x = pi.ix + 260;
+      pi.y = this.cam.y - 60;
+      this.piepsFly(pi, pi.ix, pi.iy, 'igloo');
+    } else if (next === 'off' || next === 'igloo') {
+      Object.assign(pi, { mode: 'sit', at: 'igloo', x: pi.ix, y: pi.iy, dir: -1, greeted: false });
+    } else {
+      // zurück auf seinen Platz bei der Goldflocke; nach zwei Runden länger Pause
+      Object.assign(pi, { mode: 'sit', at: 'home', x: pi.hx, y: pi.hy });
+      pi.cd = pi.shows >= 2 ? 14 : 5;
+    }
+  }
+
+  /** Pieps' kleiner Ruf als Schwebetext über ihm (nicht auf Flocke), immer ganz im Bild. */
+  piepsText(text, x, y) {
+    const k = this.uiK || 1;
+    const m = 30 + text.length * 6 * k;
+    const p = this.player;
+    if (p && Math.abs(p.x - x) < 60) x += (x >= p.x ? 1 : -1) * 40;
+    this.particles.push({ x: clamp(x, this.cam.x + m, this.cam.x + this.W - m), y, vx: 0, vy: -30, g: 0, life: 1.4, max: 1.4, size: Math.round(18 * k), color: '#ffe2cc', kind: 'text', text });
+  }
+
+  /** Flocke und Pieps lernen sich kennen (einmal; main.js merkt es sich über ui.learned). */
+  piepsMeet() {
+    this.piepsMet = true;
+    this.ui.learned?.('pieps');
+  }
+
+  /** Pieps jubelt: bei einem Teil hüpft er (wenn er zu sehen ist), bei der Goldflocke landet er auf Flocke. */
+  piepsCheer(what) {
+    const pi = this.world && this.world.robin;
+    const p = this.player;
+    if (!pi || !p || !['sit', 'fly', 'circle', 'head'].includes(pi.mode)) return false;
+    if (what === 'gold') {
+      if (!this.piepsInView(pi.x, pi.y, 250)) return false;
+      pi.cheer = 2.6;
+      pi.chirpIn = 0.35;
+      if (pi.mode !== 'head') this.piepsFly(pi, 0, 0, 'head', true);
+      return true;
+    }
+    if (!this.piepsInView(pi.x, pi.y, -10)) return false;
+    pi.cheer = 1.4;
+    pi.chirpIn = 0.5;
+    return true;
+  }
+
+  updatePieps(dt) {
+    const pi = this.world && this.world.robin;
+    const p = this.player;
+    if (!pi || !p) return;
+    pi.t += dt;
+    pi.cd = Math.max(0, pi.cd - dt);
+    pi.cheer = Math.max(0, pi.cheer - dt);
+    if (pi.chirpIn > 0) {
+      pi.chirpIn -= dt;
+      if (pi.chirpIn <= 0) this.sound.sfx('pieps', 1);
+    }
+    if (this.state === 'finale') {
+      this.piepsFinale(pi, p, dt);
+      return;
+    }
+    const w = this.world;
+    const gd = w.gold;
+    // Flocke rollt ins Iglu: Pieps fliegt jubelnd davon
+    if (this.state === 'exiting' && ['sit', 'fly', 'circle', 'head'].includes(pi.mode) && (pi.mode === 'head' || this.exitT > 0.3)) {
+      pi.mode = 'away';
+      pi.dir = 1;
+      if (this.piepsInView(pi.x, pi.y, 20)) this.sound.sfx('pieps', 1);
+    }
+    switch (pi.mode) {
+      case 'sit': {
+        const view = this.piepsInView(pi.x, pi.y, -20);
+        const near = Math.abs(p.x - pi.x) < 300 && Math.abs(p.y - pi.y) < 320;
+        if (near) pi.dir = p.x < pi.x ? -1 : 1;
+        // Hüpfen: aufgeregt beim Jubeln oder wenn Flocke mit allen Teilen zum Iglu kommt, sonst ab und zu
+        const excited = pi.cheer > 0 || (pi.at === 'igloo' && near && this.allParts());
+        pi.hop = excited ? Math.abs(Math.sin(pi.t * 8)) * 0.6 : Math.pow(Math.max(0, Math.sin(pi.t * 2.2)), 12) * 0.6;
+        if (p.state !== 'play' || this.state !== 'play') break;
+        // Flocke kommt vorbei: Pieps ruft, und beim allerersten Mal sagt Flocke Hallo
+        if (!pi.greeted && view && near && !this.signUp()) {
+          pi.greeted = true;
+          pi.cheer = Math.max(pi.cheer, 1);
+          pi.cd = Math.max(pi.cd, 1.2);
+          this.sound.sfx('pieps');
+          this.piepsText('Tschilp!', pi.x, pi.y - 56);
+          if (!this.piepsMet && !this.learned?.pieps && !this.say) {
+            this.piepsMeet();
+            this.say = { text: 'Hallo, Pieps!', t: 0.3, dur: 2, wait: 3.2 };
+          }
+        }
+        const open = gd && !gd.got;
+        if (pi.at === 'home') {
+          const close = Math.abs(p.x - pi.x) < 520 && Math.abs(p.y - pi.y) < 330;
+          if (open && close && pi.cd <= 0 && this.levelT > 1.5 && this.piepsInView(gd.x, gd.y, -30)) {
+            // Zeigen, wo die Goldflocke ist: hinfliegen, zweimal drumherum, zurück
+            pi.shows++;
+            this.sound.sfx('pieps');
+            if (pi.shows === 1 && !this.signUp()) this.piepsText('Tschilp!', pi.x, pi.y - 56);
+            this.piepsFly(pi, gd.x + 34, gd.y + 12, 'circle');
+          } else if (!open || p.x > pi.hx + 450 || (p.x > pi.hx + 200 && !this.piepsInView(gd.x, gd.y, -30))) {
+            // Flocke rollt weiter: Pieps fliegt voraus zum Iglu
+            this.piepsAhead(pi);
+          }
+        } else if (open && pi.hx !== pi.ix && p.x < pi.hx + 300 && !view && !this.piepsInView(pi.hx, pi.hy, 60)) {
+          // Flocke ist zur Goldflocke zurückgerollt: Pieps wartet wieder dort (unbemerkt umgesetzt)
+          Object.assign(pi, { at: 'home', x: pi.hx, y: pi.hy, greeted: false });
+        }
+        break;
+      }
+      case 'fly': {
+        const f = pi.fl;
+        if (f.seat) ({ x: f.tx, y: f.ty } = this.piepsSeat(p));
+        f.u = Math.min(1, f.u + dt / f.dur);
+        const e = f.u * f.u * (3 - 2 * f.u);
+        const a = 1 - e;
+        const nx = a * a * f.sx + 2 * a * e * f.cx + e * e * f.tx;
+        if (Math.abs(nx - pi.x) > 0.3) pi.dir = nx > pi.x ? 1 : -1;
+        pi.x = nx;
+        pi.y = a * a * f.sy + 2 * a * e * f.cy + e * e * f.ty;
+        if (f.seat && p.state !== 'play' && p.state !== 'finale') this.piepsAhead(pi);
+        else if (f.u >= 1) this.piepsLand(pi, f.next);
+        break;
+      }
+      case 'circle': {
+        if (!gd || gd.got) {
+          this.piepsAhead(pi);
+          break;
+        }
+        // zwei Runden um die Goldflocke (flach, damit er sie nicht verdeckt), ganz im Bild
+        pi.ct += dt;
+        const ang = pi.ca + pi.ct * (this.calm ? 6 : 9);
+        const nx = clamp(gd.x, this.cam.x + 56, this.cam.x + this.W - 56) + Math.cos(ang) * 34;
+        pi.dir = nx >= pi.x ? 1 : -1;
+        pi.x = nx;
+        pi.y = gd.y + 12 + Math.sin(ang) * 20;
+        if (pi.ct >= (this.calm ? 2.1 : 1.4)) this.piepsFly(pi, pi.hx, pi.hy, 'home');
+        break;
+      }
+      case 'head': {
+        ({ x: pi.x, y: pi.y } = this.piepsSeat(p));
+        pi.dir = p.facing;
+        pi.hop = pi.cheer > 0 ? Math.abs(Math.sin(pi.t * 9)) * 0.35 : 0;
+        pi.headT -= dt;
+        if (p.state !== 'play' || pi.headT <= 0) {
+          this.sound.sfx('pieps');
+          this.piepsAhead(pi);
+        }
+        break;
+      }
+      case 'away':
+        pi.x += 190 * dt;
+        pi.y -= 230 * dt;
+        if (!this.piepsInView(pi.x, pi.y, 120)) pi.mode = 'gone';
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Finale: Pieps fliegt herbei, landet auf Flockes Hut und erschrickt, als Flocke niest. */
+  piepsFinale(pi, p, dt) {
+    const f = this.fin;
+    if (!f) return;
+    if (!pi.fin) {
+      pi.fin = true;
+      pi.mode = 'wait';
+      pi.flut = 0;
+      pi.sneeze = false;
+    }
+    if (pi.mode === 'wait') {
+      if (f.t < 1) return;
+      pi.x = this.cam.x + this.W + 40;
+      pi.y = this.cam.y + 60;
+      this.piepsFly(pi, 0, 0, 'hat', true);
+      pi.fl.dur = 1.2;
+    }
+    if (pi.mode === 'fly') {
+      const fl = pi.fl;
+      ({ x: fl.tx, y: fl.ty } = this.piepsSeat(p));
+      fl.u = Math.min(1, fl.u + dt / fl.dur);
+      const e = fl.u * fl.u * (3 - 2 * fl.u);
+      const a = 1 - e;
+      pi.dir = -1;
+      pi.x = a * a * fl.sx + 2 * a * e * (p.x + 160) + e * e * fl.tx;
+      pi.y = a * a * fl.sy + 2 * a * e * (this.cam.y + 20) + e * e * fl.ty;
+      if (fl.u >= 1) this.piepsLand(pi, 'hat');
+      return;
+    }
+    if (pi.mode !== 'hat') return;
+    // Hatschi! Der Hut hüpft, Pieps flattert kurz hoch und landet wieder
+    if (!pi.sneeze && f.t > 5.25) {
+      pi.sneeze = true;
+      pi.flut = 0.9;
+      p.playAct('hat');
+      f.act = Math.max(f.act, 1.35);
+      this.floatText('Hatschi!', p.x + 46 * (p.facing || 1), p.topY() + 30);
+      this.sound.sfx('pieps', 1);
+    }
+    pi.flut = Math.max(0, pi.flut - dt);
+    const s = this.piepsSeat(p);
+    pi.x = s.x;
+    pi.y = s.y - Math.sin(Math.PI * (pi.flut / 0.9)) * 34;
+    pi.dir = p.facing || 1;
+    pi.hop = 0;
   }
 
   updateIcicles(dt) {
@@ -2010,6 +2377,7 @@ export class Game {
       if (p.state === 'rescue') this.drawRescue(ctx, p);
       if (entering) ctx.restore();
     }
+    this.drawPieps(ctx, t);
     this.drawParticles(ctx);
     ctx.restore();
 
@@ -2175,6 +2543,31 @@ export class Game {
     ctx.globalAlpha = Math.sin(sp * Math.PI);
     this.star(ctx, gd.x + 15, y - 15, 5, '#fffbe0');
     ctx.restore();
+  }
+
+  /** Pieps zeichnen (im Menü-Hintergrund sitzt er immer auf dem Iglu). */
+  drawPieps(ctx, t) {
+    const pi = this.world && this.world.robin;
+    if (!pi || pi.mode === 'gone' || pi.mode === 'wait') return;
+    let { x, y, hop } = pi;
+    let fly = pi.mode === 'fly' || pi.mode === 'circle' || pi.mode === 'away' || pi.flut > 0;
+    let dir = pi.dir;
+    if (this.state === 'menu') {
+      x = pi.ix;
+      y = pi.iy;
+      hop = Math.pow(Math.max(0, Math.sin(t * 2.2)), 12) * 0.6;
+      fly = false;
+      dir = -1;
+    }
+    if (x < this.cam.x - 60 || x > this.cam.x + this.W + 60) return;
+    A.robin(ctx, x, y, dir, t, fly, hop || 0);
+  }
+
+  /** Sitzt Pieps (gleich) auf Flockes Kopf? Dann rücken Flockes Blasen etwas höher. */
+  piepsOnHead() {
+    const pi = this.world && this.world.robin;
+    if (!pi) return false;
+    return pi.mode === 'head' || pi.mode === 'hat' || (pi.mode === 'fly' && pi.fl && pi.fl.seat && pi.fl.u > 0.5);
   }
 
   star(ctx, x, y, r, color) {
@@ -2852,6 +3245,7 @@ export class Game {
       A.circle(ctx, -bw / 2 + 34, 0, 20);
       ctx.fill();
       if (b.icon === 'star') this.star5(ctx, -bw / 2 + 34, 1, 14, '#ffc928', '#d48a00');
+      else if (b.icon === 'gold') A.drawFlake(ctx, -bw / 2 + 34, 0, 15, this.t, true);
       else A.drawPart(ctx, b.icon, -bw / 2 + 34, 0, 0.72, this.look && this.look.scarf);
     }
     ctx.fillStyle = '#ffffff';

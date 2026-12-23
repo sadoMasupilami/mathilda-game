@@ -1187,6 +1187,89 @@ export function crow(ctx, x, y, dir, t, flying = false) {
   ctx.restore();
 }
 
+/**
+ * Pieps, das Rotkehlchen (Blick nach rechts bei dir = 1), etwa 30 px groß. (x, y) = Füße.
+ * flying: Flügel schlagen, keine Beine. hop 0..1 = kleiner Hüpfer (nur Zeichnung).
+ */
+export function robin(ctx, x, y, dir, t, flying = false, hop = 0) {
+  ctx.save();
+  ctx.translate(x, y - hop * 10);
+  ctx.scale(dir, 1);
+  if (!flying) {
+    ctx.strokeStyle = '#c98a4a';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2, -6);
+    ctx.lineTo(-3, 0);
+    ctx.moveTo(3, -6);
+    ctx.lineTo(3, 0);
+    ctx.stroke();
+  }
+  // Schwanz (wippt)
+  ctx.fillStyle = '#6f5440';
+  ctx.save();
+  ctx.translate(-9, -12);
+  ctx.rotate(-0.35 + Math.sin(t * 5) * 0.12);
+  ctx.beginPath();
+  ctx.moveTo(0, -2);
+  ctx.lineTo(-11, -5);
+  ctx.lineTo(-10, 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // Körper, rote Brust, heller Bauch
+  ctx.fillStyle = '#8a6a4f';
+  ctx.beginPath();
+  ctx.ellipse(0, -12, 11, 9, -0.1, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#ff7a3d';
+  circle(ctx, 5, -11, 6.5);
+  ctx.fill();
+  ctx.fillStyle = '#f4efe6';
+  ctx.beginPath();
+  ctx.ellipse(2, -5, 6, 2.6, 0, 0, TAU);
+  ctx.fill();
+  // Kopf mit rotem Gesicht
+  ctx.fillStyle = '#8a6a4f';
+  circle(ctx, 7, -21, 6.5);
+  ctx.fill();
+  ctx.fillStyle = '#ff7a3d';
+  circle(ctx, 9.5, -19.5, 4.2);
+  ctx.fill();
+  // Schnabel
+  ctx.fillStyle = '#3a2a20';
+  ctx.beginPath();
+  ctx.moveTo(12.5, -22);
+  ctx.lineTo(18, -20.5);
+  ctx.lineTo(12.5, -19);
+  ctx.closePath();
+  ctx.fill();
+  // Auge
+  ctx.fillStyle = '#fff';
+  circle(ctx, 9, -23, 2.1);
+  ctx.fill();
+  ctx.fillStyle = '#111';
+  circle(ctx, 9.6, -23, 1.1);
+  ctx.fill();
+  // Flügel
+  const flap = flying ? Math.sin(t * 24) * 0.9 : Math.sin(t * 3) * 0.06;
+  ctx.fillStyle = '#6f5440';
+  ctx.save();
+  ctx.translate(-2, -13);
+  ctx.rotate(-0.2 + flap);
+  ctx.beginPath();
+  ctx.ellipse(-3, 0, 8.5, 4.6, 0, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  // kleine Schneemütze
+  ctx.fillStyle = '#f5f9ff';
+  ctx.beginPath();
+  ctx.ellipse(6, -27, 4, 1.8, 0.1, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
 /** Eiszapfen. hazard=true: der gefährliche, herunterfallende Zapfen (kräftiger, mit hellem Rand). */
 export function icicle(ctx, x, y, len, w = 14, hazard = false) {
   const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);

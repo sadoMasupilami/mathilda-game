@@ -5,8 +5,12 @@
 // Laternen so dicht, dass Flocke nach einem Fehler höchstens ca. 900 px zurück muss (Respawn > 105 px weg von Eiszapfen).
 // Nach Schollen immer eine Rampe auf Schollenhöhe – keine Wand über dem Wasser.
 // teach: Lern-Bremse – Flocke hält an der ersten Grube/am ersten Feuer an, bis das Kind einmal drübergesprungen ist.
-// gold: geheime goldene Schneeflocke {x, y} – zählt nicht für die Sterne.
+// gold: geheime Goldflocke {x, y} – zählt nicht für die Sterne. robin: [x, y] = Sitzplatz von Pieps
+// (Füße), von dem aus er Flocke die Goldflocke zeigt.
 // Schilder: range = wie weit vorher/nachher die Sprechblase erscheint (Standard 150).
+// say/sayTouch = Text zum Vorlesen, wenn auf dem Schild Pfeil-Zeichen stehen.
+// Am Ende jedes Levels: say = was Flocke vor dem Level sagt, goldHint = Rätsel zur Goldflocke
+// (bei Wiederholung), quips = Sprüche an bestimmten Orten (has = nur mit diesem Teil, echo = Höhlen-Echo).
 
 export const PART_NAMES = {
   bauch: 'Bauch-Kugel',
@@ -21,6 +25,40 @@ export const PART_NAMES = {
   hut: 'Zylinder-Hut',
   besen: 'Besen',
 };
+
+// Teile-Namen mitten im Satz (Akkusativ mit Artikel), z. B. „Huch, den linken Ast-Arm vergessen!“
+export const PART_ACC = {
+  bauch: 'die Bauch-Kugel',
+  kopf: 'die Kopf-Kugel',
+  augen: 'die Kohle-Augen',
+  nase: 'die Karotten-Nase',
+  mund: 'den Kohle-Mund',
+  knoepfe: 'die Kohle-Knöpfe',
+  schal: 'den Schal',
+  armL: 'den linken Ast-Arm',
+  armR: 'den rechten Ast-Arm',
+  hut: 'den Zylinder-Hut',
+  besen: 'den Besen',
+};
+
+// Was Flocke bei einem Missgeschick sagt (zufällig, nie zweimal hintereinander gleich: game.line(key)).
+// back = nach dem Wiedererscheinen; MISHAP_HELP = Tipp nach mehreren Fehlversuchen an derselben Stelle.
+export const MISHAP_LINES = {
+  water: ['Platsch!', 'Blubb, blubb!', 'Huch, nass!'],
+  chasm: ['Huiii …', 'Hiiilfe!', 'Uiuiui …'],
+  fire: ['Autsch, zu heiß!', 'Ich schmelze!', 'Tropf, tropf …'],
+  icicle: ['Bonk! Aua!', 'Au, mein Kopf!', 'Klonk!'],
+  back: ['Nochmal!', 'Auf ein Neues!', 'Ich bin wieder da!', 'Jetzt aber!'],
+};
+export const MISHAP_HELP = {
+  water: 'Spring kurz vor dem Rand ab!',
+  chasm: 'Spring kurz vor dem Rand ab!',
+  fire: 'Erst Anlauf, dann springen!',
+  icicle: 'Schnell drunter durch!',
+};
+
+// Was Flocke sagt, wenn lange niemand spielt (nach 15 s Stillstand)
+export const IDLE_LINES = ['Hallo? Wollen wir weiter?', 'Mir ist langweilig …', 'Ich zähle Flocken: 1, 2, 3 …', 'Zzz … Huch! Bin wach!'];
 
 // Was Flocke sagt, wenn er ein Teil wiederfindet
 export const PART_QUOTES = {
@@ -54,7 +92,7 @@ export const LEVELS = [
   {
     id: 1,
     name: 'Die Schneewiese',
-    tip: 'Rolle los und finde deine Bauch- und Kopf-Kugel!',
+    tip: 'Roll los und finde Flockes Bauch und Kopf!',
     theme: 'meadow',
     length: 5300,
     pit: 'water',
@@ -84,8 +122,8 @@ export const LEVELS = [
     ],
     checkpoints: [1320, 1900, 3060, 3520],
     signs: [
-      { x: 250, text: 'Rollen mit  ←  →', touch: 'Rollen: ◀ ▶ drücken' },
-      { x: 1210, text: 'Springen mit  ↑  oder Leertaste', touch: 'Springen: ⬆ drücken', range: 300 },
+      { x: 250, text: 'Rollen mit  ←  →', touch: 'Rollen: ◀ ▶ drücken', say: 'Mit den Pfeiltasten rollst du.', sayTouch: 'Drück auf die Pfeile, dann rollst du.' },
+      { x: 1210, text: 'Springen mit  ↑  oder Leertaste', touch: 'Springen: ⬆ drücken', range: 300, say: 'Springen mit Pfeil nach oben oder der Leertaste.', sayTouch: 'Drück auf den großen Knopf, dann springst du.' },
       { x: 1990, text: 'Hüpf auf die Krähe drauf!' },
       { x: 2690, range: 110, text: 'Rodelhang!\nSaus runter und flieg!' },
       { x: 3520, text: 'Da oben glitzert etwas …', icon: '?' },
@@ -96,19 +134,21 @@ export const LEVELS = [
     crows: [{ x1: 2050, x2: 2300 }],
     icicles: [],
     exit: 4980,
-    gold: { x: 40, y: 330 },
+    gold: { x: 40, y: 330, robin: [620, 333] }, // Pieps sitzt auf dem Hüttendach
     // Sprung-Tutorial: zwischen from und to pulsiert der Sprungknopf, bis Flocke springt
     jumpHint: { from: 1000, to: 1700 },
     decor: [{ type: 'hut', x: 620 }],
     teach: { type: 'pit' },
     // Schanze am Ende des Rodelhangs: Wer darüber rollt, fliegt über das Wasser (sled: Deko-Schlitten oben)
     ramps: [{ x: 3285, sled: 2615 }],
+    say: 'Wo sind mein Bauch und mein Kopf? Los, wir rollen!',
+    goldHint: 'Psst! Roll am Anfang nach links!',
   },
   // -------------------------------------------------------------------------
   {
     id: 2,
     name: 'Der Tannenwald',
-    tip: 'Im Wald liegen deine Augen, die Nase und der Mund.',
+    tip: 'Im Wald liegen Flockes Augen, Nase und Mund.',
     theme: 'forest',
     length: 6050,
     pit: 'water',
@@ -158,15 +198,18 @@ export const LEVELS = [
     crows: [{ x1: 1230, x2: 1420 }, { x1: 3760, x2: 4060 }],
     icicles: [],
     exit: 5800,
-    gold: { x: 3125, y: -28 },
+    gold: { x: 3125, y: -28, robin: [3140, 100] },
     decor: [],
     teach: { type: 'fire' },
+    say: 'Ohne Nase rieche ich keine Kekse! Ab in den Wald!',
+    goldHint: 'Psst! Spring oben ganz links hoch!',
+    quips: [{ x: 760, text: 'Feuer? Nein danke!' }],
   },
   // -------------------------------------------------------------------------
   {
     id: 3,
-    name: 'Der Eissee',
-    tip: 'Auf dem Eis rutschst du! Finde Knöpfe und Schal.',
+    name: 'Der Eis-See',
+    tip: 'Auf dem Eis rutschst du! Finde Flockes Knöpfe und Schal.',
     theme: 'lake',
     length: 6450,
     pit: 'water',
@@ -208,7 +251,7 @@ export const LEVELS = [
     ],
     checkpoints: [740, 1700, 2960, 3400, 4040, 4960],
     signs: [
-      { x: 820, text: 'Achtung, Eis! Hier rutschst du.\nBremsen mit  ←', touch: 'Achtung, Eis! Hier rutschst du.\nBremsen: ◀ drücken' },
+      { x: 820, text: 'Achtung, Eis! Hier rutschst du.\nBremsen mit  ←', touch: 'Achtung, Eis! Hier rutschst du.\nBremsen: ◀ drücken', say: 'Achtung, Eis! Hier rutschst du. Zum Bremsen drück Pfeil nach links.', sayTouch: 'Achtung, Eis! Hier rutschst du. Zum Bremsen drück den Pfeil nach links.' },
       { x: 2200, text: 'Spring auf die Eisschollen!' },
     ],
     fires: [],
@@ -216,14 +259,17 @@ export const LEVELS = [
     crows: [{ x1: 3070, x2: 3290 }, { x1: 380, x2: 680 }],
     icicles: [],
     exit: 6170,
-    gold: { x: 4640, y: 195 },
+    gold: { x: 4640, y: 195, robin: [4590, 470] },
     decor: [],
+    say: 'Brrr, mir ist kalt am Hals! Wo ist mein Schal?',
+    goldHint: 'Psst! Spring auf dem Eisblock im Wasser hoch!',
+    quips: [{ x: 1100, text: 'Huiii, ist das glatt!' }],
   },
   // -------------------------------------------------------------------------
   {
     id: 4,
     name: 'Die Eiszapfen-Höhle',
-    tip: 'In der Höhle sind deine beiden Ast-Arme. Pass auf die Eiszapfen auf!',
+    tip: 'In der Höhle sind Flockes Ast-Arme. Pass auf die Eiszapfen auf!',
     theme: 'cave',
     length: 6250,
     pit: 'water',
@@ -273,14 +319,17 @@ export const LEVELS = [
     crows: [{ x1: 1760, x2: 1890 }],
     icicles: [620, 900, 1200, 2560, 2760, 3550, 3700, 3850, 4000, 5100, 5250, 5450],
     exit: 5960,
-    gold: { x: 4330, y: 150 },
+    gold: { x: 4330, y: 150, robin: [4352, 340] },
     decor: [],
+    say: 'Ohne Arme kann ich nicht winken. Ab in die Höhle!',
+    goldHint: 'Psst! Spring beim rechten Arm hoch!',
+    quips: [{ x: 450, text: 'Hallo-o-o!', echo: true }],
   },
   // -------------------------------------------------------------------------
   {
     id: 5,
     name: 'Der Polarlicht-Gipfel',
-    tip: 'Ganz oben warten dein Hut und dein Besen!',
+    tip: 'Ganz oben warten Flockes Hut und Besen!',
     theme: 'summit',
     length: 7000,
     pit: 'chasm',
@@ -314,7 +363,7 @@ export const LEVELS = [
     ],
     checkpoints: [640, 1360, 1840, 2830, 3780, 4500, 5450],
     signs: [
-      { x: 200, text: 'Hut und Besen sind\nganz oben verweht!' },
+      { x: 200, text: 'Der Sturm hat Hut und Besen\nganz nach oben geweht!' },
       { x: 2560, text: 'Mit dem Trampolin\nhoch zu den Wolken!' },
       { x: 6235, range: 110, text: 'Achtung, Sturm!\nHalte  →  gedrückt!', touch: 'Achtung, Sturm!\nHalte ▶ gedrückt!' },
     ],
@@ -323,10 +372,13 @@ export const LEVELS = [
     crows: [{ x1: 2320, x2: 2580 }, { x1: 4720, x2: 4980 }],
     icicles: [],
     exit: 6760,
-    gold: { x: 2620, y: -170 },
+    gold: { x: 2620, y: -170, robin: [2615, -40] },
     decor: [{ type: 'hut', x: 900 }, { type: 'hut', x: 6550 }],
     // Der Sturm ist zurück: Böen von rechts vor dem Iglu. Erst Vorwarnung (warn s: Streifen + Rauschen),
     // dann Böe (on s), dann Pause (off s). Mit gedrücktem → kommt Flocke immer voran.
     winds: [{ x1: 6270, x2: 6700, dir: -1, force: 650, warn: 0.8, on: 2.6, off: 1.4 }],
+    say: 'Nur noch Hut und Besen! Dann bin ich wieder ganz.',
+    goldHint: 'Psst! Spring auf der Hut-Wolke links hoch!',
+    quips: [{ x: 420, text: 'Was für eine Aussicht!' }],
   },
 ];

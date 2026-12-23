@@ -204,6 +204,29 @@ export class World {
     this.ramps = (def.ramps || []).map((r) => ({ x: r.x, y: gy(r.x), v: r.v || 640, vx: r.vx || 440, cool: 0, sled: r.sled ?? null }));
     // Sturm-Zonen: t0 = Start des Böen-Takts (beginnt, wenn Flocke ankommt)
     this.winds = (def.winds || []).map((z) => ({ ...z, t0: null, gust: 0, warnK: 0, n: -1 }));
+    // Pieps, das Rotkehlchen: wohnt bei der Goldflocke (gold.robin = Füße) und wartet später oben auf dem Iglu.
+    // at: 'home' | 'igloo'; mode: sit | fly | circle | head | away | gone (Finale: wait | hat) – Ablauf in game.js
+    const home = def.gold && def.gold.robin;
+    const ix = this.exit.x + 50;
+    const iy = this.exit.y - 62;
+    this.robin = {
+      hx: home ? home[0] : ix,
+      hy: home ? home[1] : iy,
+      ix,
+      iy,
+      x: home ? home[0] : ix,
+      y: home ? home[1] : iy,
+      at: home ? 'home' : 'igloo',
+      mode: 'sit',
+      dir: -1,
+      t: 0,
+      cd: 0,
+      hop: 0,
+      cheer: 0,
+      shows: 0,
+    };
+    // Flockes Sprüche an bestimmten Orten (einmal pro Level, auch nach dem Wiedererscheinen nicht nochmal)
+    this.quips = (def.quips || []).map((q) => ({ ...q, done: false }));
 
     const avoid = [
       ...this.fires.map((f) => [f.x, 80]),

@@ -178,6 +178,8 @@ const ui = {
 };
 const game = new Game(canvas, input, sound, ui);
 window.__flocke = game; // praktisch zum Testen
+// Für Flockes Goldflocken-Rätsel bei Wiederholung: Level schon geschafft? Goldflocke schon gefunden?
+ui.levelInfo = (i) => ({ played: !!progress.best[LEVELS[i]?.id], gold: !!progress.gold[LEVELS[i]?.id] });
 
 // Gewählten Schal ans Spiel geben (Objekt behalten, falls das Spiel es schon hat)
 function applyLook() {
