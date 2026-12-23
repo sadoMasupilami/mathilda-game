@@ -18,15 +18,17 @@ Hut und Besen. Jedes gefundene Teil sieht man sofort an Flocke.
 | Pause | Esc oder P | Pause-Knopf oben rechts |
 | Ton an/aus | M | Lautsprecher-Knopf |
 
-Auf Handys und Tablets spielt man am besten im Querformat.
+Auf Handys und Tablets spielt man am besten im Querformat. Wer mit links springen möchte,
+schaltet in den Einstellungen „Linkshänder“ ein.
 
 ## Die Level
 
-1. **Die Schneewiese**: Bauch-Kugel und Kopf-Kugel
-2. **Der Tannenwald**: Augen, Nase und Mund
-3. **Der Eissee**: Knöpfe und Schal, mit rutschigem Eis und treibenden Schollen
-4. **Die Eiszapfen-Höhle**: beide Stock-Arme, aber Achtung vor fallenden Eiszapfen
-5. **Der Polarlicht-Gipfel**: Hut und Besen, über Wolken hoch hinauf
+1. **Die Schneewiese**: Bauch-Kugel und Kopf-Kugel, mit Rodelhang und Schanze
+2. **Der Tannenwald**: Augen, Nase und Mund, mit Baumhaus und Seilbahn
+3. **Der Eis-See**: Knöpfe und Schal, mit rutschigem Eis und treibenden Schollen
+4. **Die Eiszapfen-Höhle**: beide Stock-Arme, fallende Eiszapfen und eine Kristall-Treppe,
+   die „Alle meine Entchen“ spielt
+5. **Der Polarlicht-Gipfel**: Hut und Besen, über Wolken hoch hinauf und durch den Sturm
 
 Gut zu wissen:
 
@@ -34,16 +36,36 @@ Gut zu wissen:
   (ihr Schatten zeigt, wo).
 - Auf Krähen kann man draufspringen.
 - Trampoline schießen Flocke hoch hinauf.
-- An Laternen geht es nach einem Missgeschick weiter.
+- An Laternen geht es nach einem Missgeschick weiter, und sie stehen so dicht, dass man nie weit
+  zurück muss.
+- Beim ersten Mal hält Flocke vor der ersten Grube und dem ersten Feuer kurz an und zeigt,
+  wie man springt.
+- Klappt eine Stelle mehrmals nicht, gibt Flocke einen Tipp und dann hilft das Spiel:
+  eine Schneebrücke, ein Feuer geht aus, ein Eiszapfen ist weg oder die Schollen halten still.
+- Pieps, das Rotkehlchen, wohnt in jedem Level und verrät mit einem kleinen Flug,
+  wo die Goldflocke versteckt ist.
 - Für jedes Level gibt es bis zu drei Sterne für gesammelte Schneeflocken. Die Sterne
   leuchten schon während des Spiels oben in der Anzeige auf.
-- In jedem Level ist eine **goldene Schneeflocke** versteckt.
+- In jedem Level ist eine **Goldflocke** versteckt.
 - Mit Sternen und Goldflocken schaltet man im **Kleiderschrank** neue Schal-Farben frei.
-- Wer noch nicht so gut lesen kann, tippt bei der Geschichte und
-  den Level-Beschreibungen auf den gelben Knopf „Vorlesen“: Dann wird der Text vorgelesen (wenn das Gerät eine deutsche
-  Stimme hat).
+- Wer noch nicht so gut lesen kann, tippt auf den gelben Knopf „Vorlesen“ (bei der Geschichte,
+  den Level-Beschreibungen und den Ergebnis-Karten) oder schaltet „Vorlesen im Spiel“ ein: Dann
+  werden auch Schilder, Funde und Tipps vorgelesen (wenn das Gerät eine deutsche Stimme hat).
 - Der Fortschritt wird im Browser gespeichert. Nach dem ersten Besuch läuft das Spiel auch
   ohne Internet.
+
+## Einstellungen
+
+Im Titel-Menü (und in der Pause) gibt es den Knopf **Einstellungen**:
+
+- **Musik** und **Ton** an oder aus
+- **Vorlesen im Spiel**: Schilder, Funde und Tipps werden vorgelesen
+- **Leicht-Modus**: Eine Seifenblase rettet Flocke aus jeder Grube, Feuer schubst nur zurück
+  und fehlende Teile fliegen hinterher. Das geht auch schnell im Pausen-Menü.
+- **Ruhige Bilder**: weniger Wackeln, Blitzen und Bewegung (richtet sich zuerst nach der
+  Einstellung des Geräts)
+- **Linkshänder**: Sprung-Knopf links, Roll-Knöpfe rechts
+- Für Eltern: **Spielstand löschen** (nur mit Bestätigung). Es verlassen keine Daten das Gerät.
 
 ## Technik
 
