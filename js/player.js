@@ -80,6 +80,7 @@ export class Player {
     this.cheer = 0;
     this.pg = true;
     this.pvy = 0;
+    this.windNow = 0; // Sturm: aktuelle Wind-Beschleunigung (für Physik und Optik)
     this.state = 'play'; // play | melt | sink | rescue | exit | finale
     this.stateT = 0;
     this.alpha = 1;
@@ -189,6 +190,18 @@ export class Player {
       } else {
         u = approach(u, 0, (ice ? P.FRIC_ICE : P.FRIC) * dt);
       }
+      // Sturm: Gegen den Wind geht es langsam, aber mit gedrückter Taste immer voran (mind. 90 px/s);
+      // ohne Taste schiebt der Wind nur sanft zurück; mit dem Wind wird Flocke nicht schneller als sonst.
+      const wind = w.windAt ? w.windAt(this.x) : 0;
+      if (wind) {
+        const wd = Math.sign(wind);
+        if (dir !== wd || u * wd < P.MAX) u += wind * dt;
+        if (dir === -wd) {
+          const cap = Math.max(90, P.MAX - Math.abs(wind) * 0.4);
+          if (u * dir > cap) u = approach(u, dir * cap, 1500 * dt);
+        } else if (!dir && u * wd > Math.abs(wind) * 0.25) u = wd * Math.abs(wind) * 0.25;
+      }
+      this.windNow = wind;
       u = clamp(u, -P.MAX_ROLL, P.MAX_ROLL);
       this.vx = u * cos;
       this.vy = u * sin;
@@ -196,7 +209,11 @@ export class Player {
     } else {
       // Nach dem Trampolin: senkrecht hoch, nur wenig seitlich lenken
       const launch = this.springLaunch && this.vy < 0;
-      const maxH = launch ? 140 : P.MAX;
+      const windA = w.windAt ? w.windAt(this.x) : 0;
+      this.windNow = windA;
+      if (windA && (dir !== Math.sign(windA) || this.vx * dir < P.MAX)) this.vx += windA * 0.5 * dt;
+      // gegen den Sturm in der Luft nicht schneller als am Boden (Springen ist kein Trick, Rollen reicht)
+      const maxH = launch ? 140 : windA && dir === -Math.sign(windA) ? Math.max(90, P.MAX - Math.abs(windA) * 0.4) : P.MAX;
       const acc = launch ? 420 : P.AIR_ACC;
       if (dir) {
         if (this.vx * dir < maxH) {
@@ -340,6 +357,7 @@ export class Player {
     this.springing = false;
     this.springLaunch = false;
     this.carry = 0;
+    if (support !== 'ground') this.events.push({ type: 'plat', p: support });
     if (impact > 250) {
       this.wobV += impact * 0.09;
       this.events.push({ type: 'land', impact });
@@ -396,7 +414,7 @@ export class Player {
    * w: Welt (für Kanten und Feuer), busy: gerade wird eine Taste gedrückt.
    */
   animate(dt, w = null, busy = false) {
-    const tLean = this.state === 'play' ? clamp(this.vx / PHYS.MAX, -1.3, 1.3) * 0.13 : 0;
+    const tLean = this.state === 'play' ? clamp(this.vx / PHYS.MAX, -1.3, 1.3) * 0.13 + clamp(-(this.windNow || 0) / 650, -1, 1) * 0.2 : 0;
     this.leanV += (tLean - this.lean) * 140 * dt;
     this.leanV *= Math.exp(-9 * dt);
     this.lean += this.leanV * dt;
@@ -509,7 +527,7 @@ export class Player {
       wob: this.wob,
       look: this.look,
       t,
-      speed: this.vx,
+      speed: this.vx - (this.state === 'play' ? this.windNow || 0 : 0) * 0.5,
       air: !this.onGround && this.vy < -100 ? 'up' : false,
       blink: this.blink,
       happy: this.happy > 0,

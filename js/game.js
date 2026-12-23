@@ -294,8 +294,9 @@ export class Game {
     this.updateCamera(dt);
     this.updateSnow(dt, this.cam.x - camX0);
     this.updateParticles(dt);
+    this.updateSetPieceFx(dt);
     for (const s of this.world.signs) {
-      const near = Math.abs(p.x - s.x) < (s.range || 150) && p.state === 'play';
+      const near = Math.abs(p.x - s.x) < (s.range || 150) && p.state === 'play' && !(p.y > s.maxY);
       s.show = clamp(s.show + (near ? dt * 5 : -dt * 4), 0, 1);
     }
     if (this.banner) {
@@ -314,7 +315,8 @@ export class Game {
     const p = this.player;
     this.levelT += dt;
     w.time += dt;
-    w.updatePlatforms(w.time);
+    w.updatePlatforms(w.time, p);
+    w.updateWind(p.x, p.state === 'play' && this.state === 'play');
     const inp = {
       left: this.input.left,
       right: this.input.right,
@@ -322,6 +324,7 @@ export class Game {
       jump: this.input.takeJump(),
     };
     p.assist = !!this.assist;
+    this.rideLock(inp, dt);
     p.step(dt, inp, w);
     this.handleEvents();
     if (this.state === 'exiting') this.updateExit(dt);
@@ -331,6 +334,7 @@ export class Game {
     this.updateIcicles(dt);
     for (const s of w.springs) s.sq = Math.max(0, s.sq - dt * 4);
     for (const pt of w.parts) if (pt.fly) pt.fly += dt;
+    this.updateSetPieces(dt);
   }
 
   handleEvents() {
@@ -345,6 +349,8 @@ export class Game {
           this.puffs(p.x, p.y + PHYS.R - 2, 8, 90);
         }
         if (e.impact > 900) this.addShake(4);
+      } else if (e.type === 'plat') {
+        this.ringCrystal(e.p);
       }
     }
     p.events.length = 0;
@@ -431,6 +437,7 @@ export class Game {
         this.sparkle(s.x, s.y - 20, 8, '#ffffff');
       }
     }
+    this.updateRamps(dt);
     for (const fi of w.fires) {
       if (fi.out) {
         fi.outT = Math.min(1, (fi.outT || 0) + dt / 0.8);
@@ -619,6 +626,7 @@ export class Game {
     this.combo = 0;
     this.lastFlakeT = -9;
     this.flakePop = 0;
+    this.windK = 0;
     this.lastStars = this.starsFor(0, this.flakesTotal);
   }
 
@@ -1440,6 +1448,7 @@ export class Game {
     const nx = this.exitFrom + (ex.x - 4 - this.exitFrom) * e;
     p.roll += (nx - p.x) / PHYS.R + dt * 4 * (1 - u);
     p.x = nx;
+    p.y = this.exitFromY + (ex.y - PHYS.R - this.exitFromY) * e; // auch nach einem Sprung: hinunter zur Tür
     p.vx = 120 * (1 - u);
     // Ins Iglu gesprungen? Dann schwebt Flocke dabei hinunter zur Tür (nicht im Himmel stehen bleiben)
     const doorY = (this.world.ground.heightAt(ex.x - 4) ?? ex.y) - PHYS.R;
@@ -1579,6 +1588,169 @@ export class Game {
         default:
           break;
       }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Erlebnisse in den Welten: Schanze, Seilbahn, Kristall-Glockenspiel, Sturm
+  // ---------------------------------------------------------------------
+  /** Schanze: Rollt Flocke über die Kante, fliegt er hoch und weit über das Wasser. */
+  updateRamps(dt) {
+    const p = this.player;
+    for (const r of this.world.ramps) {
+      r.cool = Math.max(0, r.cool - dt);
+      if (r.cool > 0 || !p.onGround || p.support !== 'ground' || p.vx <= 15 || p.x < r.x - 8 || p.x > r.x + 16) continue;
+      p.vy = -r.v;
+      p.vx = Math.max(p.vx, r.vx);
+      p.onGround = false;
+      p.support = null;
+      p.springing = true; // volle Flugbahn, auch ohne gehaltene Sprungtaste
+      p.coyote = 0;
+      p.jumpBuf = 0;
+      p.happy = 1.2;
+      p.wobV -= 160;
+      r.cool = 0.6;
+      this.sound.sfx('whoosh');
+      this.puffs(p.x, p.y + PHYS.R - 2, 12, 140);
+      this.floatText('Juhuuu!', p.x, p.y - 110);
+    }
+  }
+
+  /** Seilbahn: Während der Fahrt sitzt Flocke still in der Mitte (kein Rollen, kein Springen). */
+  rideLock(inp, dt) {
+    const p = this.player;
+    const g = p.state === 'play' && p.onGround && p.support && p.support.ride ? p.support : null;
+    if (!g || g.rs >= 1) return;
+    inp.left = false;
+    inp.right = false;
+    inp.jumpHeld = false;
+    inp.jump = false;
+    p.vx = 0;
+    p.x += (g.x + g.w / 2 - p.x) * Math.min(1, dt * 12);
+  }
+
+  /** Läuft in jedem Physik-Schritt: Seilbahn-Abfahrt/-Ankunft, Kristalle klingen aus. */
+  updateSetPieces(dt) {
+    const p = this.player;
+    for (const pl of this.world.platforms) {
+      if (pl.ring) pl.ring = Math.max(0, pl.ring - dt * 2);
+      if (!pl.ride) continue;
+      const rider = p.state === 'play' && p.onGround && p.support === pl;
+      const prev = pl.rsPrev ?? 0;
+      if (rider && prev === 0 && pl.rs > 0) {
+        this.sound.sfx('gondola');
+        this.floatText("Los geht's!", p.x, p.topY() - 30);
+      }
+      if (rider && prev < 1 && pl.rs >= 1) {
+        p.freeze = 0.4; // gehaltene Taste rollt nicht sofort vom Brett
+        this.sound.sfx('gondola', 1);
+        this.floatText('Angekommen!', p.x, p.topY() - 30);
+      }
+      pl.rsPrev = pl.rs;
+    }
+  }
+
+  /**
+   * Kristall-Glockenspiel: Landet Flocke auf einem Kristall, klingt ein Ton.
+   * Auf der Treppe (Kristalle mit note) spielt jeder Hüpfer den nächsten Ton von „Alle meine Entchen“
+   * (G A H C D) – egal, welche Stufe er trifft. So klingt das Lied immer richtig.
+   */
+  ringCrystal(pl) {
+    if (!pl || pl.kind !== 'crystal') return;
+    const w = this.world;
+    const p = this.player;
+    const song = pl.note !== undefined && !w.bellsDone;
+    if (song) w.songI = (w.songI || 0) + 1;
+    this.sound.sfx('chime', song ? w.songI - 1 : (pl.note ?? w.platforms.indexOf(pl) % 5));
+    pl.ring = 1;
+    this.sparkle(pl.x + pl.w / 2, pl.y, 8, '#d9ccff');
+    this.floatText('♪', p.x + 30, p.topY() - 6);
+    if (!song || w.songI < 5) return;
+    // Alle fünf Töne gespielt: Das Lied klingt weiter („… Ent-chen, schwimmen auf dem See“)
+    w.bellsDone = true;
+    this.sound.sfx('entchen');
+    p.happy = 2.5;
+    this.floatText('Alle meine Entchen!', p.x, p.topY() - 50);
+    for (const q of w.platforms) {
+      if (q.note === undefined) continue;
+      q.ring = 1.5;
+      this.sparkle(q.x + q.w / 2, q.y, 10, '#fff3a8');
+    }
+  }
+
+  /**
+   * Läuft jedes Bild: Sturm sichtbar und hörbar machen (Streifen und Rauschen schon VOR jeder Böe),
+   * Flockes Sprüche dazu, und Tempo-Striche, wenn Flocke sehr schnell ist (Schanze, Rodelhang).
+   */
+  updateSetPieceFx(dt) {
+    const p = this.player;
+    const w = this.world;
+    if (!p || !w.winds) return;
+    const calm = !!this.calm;
+    const playing = this.state === 'play' && p.state === 'play';
+    let k = 0;
+    let dir = -1;
+    for (const z of w.winds) {
+      const v = Math.max(z.gust, z.warnK ? 0.3 + 0.35 * z.warnK : 0);
+      if (v > k) {
+        k = v;
+        dir = z.dir || -1;
+      }
+      if (!playing) continue;
+      // Neue Böe kündigt sich an: Rauschen schwillt an, bevor der Wind schiebt
+      const key = `${z.t0}:${z.n}`;
+      if (z.t0 !== null && z.warnK > 0 && key !== z.seenKey) {
+        z.seenKey = key;
+        this.sound.sfx('wind', z.warn ?? 0.8);
+      }
+      const inZone = p.x > z.x1; // auch schon hinter dem Sturm, aber noch vor dem Iglu
+      if (z.gust > 0.5 && !z.saidHui) {
+        z.saidHui = true;
+        this.say = { text: 'Huiii! Der Sturm ist zurück!', t: 0, dur: 2.2 };
+      } else if (z.saidHui && !z.saidWin && z.gust === 0 && inZone) {
+        // Die erste Böe ist vorbei und Flocke steht noch: Er trotzt dem Sturm
+        z.saidWin = true;
+        this.say = { text: 'Diesmal pustest du mich nicht weg!', t: 0, dur: 2.8 };
+      }
+    }
+    this.windK = (this.windK || 0) + ((playing ? k : 0) - (this.windK || 0)) * Math.min(1, dt * 6);
+    if (this.windK < 0.01) this.windK = 0;
+    this.windDir = dir;
+    const wk = this.windK;
+    if (wk > 0.05 && Math.random() < dt * (calm ? 10 : 40) * wk) {
+      const len = 40 + Math.random() * 50;
+      this.particles.push({
+        x: dir < 0 ? this.cam.x + this.W + 20 : this.cam.x - 20 - len,
+        y: this.cam.y + Math.random() * this.H * 0.85,
+        vx: dir * (calm ? 420 + Math.random() * 120 : 700 + Math.random() * 300),
+        vy: 0,
+        g: 0,
+        life: calm ? 2.4 : 1.4,
+        max: calm ? 2.4 : 1.4,
+        size: len,
+        alpha: calm ? 0.35 : 0.55,
+        color: '#ffffff',
+        kind: 'streak',
+      });
+    }
+    // Tempo-Striche hinter Flocke (nicht bei ruhigen Bildern)
+    this.speedT = (this.speedT || 0) - dt;
+    if (playing && !calm && Math.abs(p.vx) > 420 && this.speedT <= 0) {
+      this.speedT = 0.04;
+      const sd = Math.sign(p.vx);
+      this.particles.push({
+        x: p.x - sd * (30 + 26),
+        y: p.y - 10 + Math.random() * 30,
+        vx: -p.vx * 0.2,
+        vy: 0,
+        g: 0,
+        life: 0.25,
+        max: 0.25,
+        size: 26,
+        alpha: 0.7,
+        color: '#ffffff',
+        kind: 'streak',
+      });
     }
   }
 
@@ -1755,6 +1927,7 @@ export class Game {
         const sp = kind === 'snow' ? 34 : 24;
         s.y += (sp + 30 * s.z) * s.z * dt;
         s.x += Math.sin(this.t * 1.2 + s.p) * 14 * dt - camDX * s.z * 0.6 - 6 * dt;
+        if (this.windK) s.x += (this.windDir || -1) * 420 * this.windK * s.z * dt * (this.calm ? 0.4 : 1);
       }
       if (s.y > H + 10) {
         s.y = -10;
@@ -1794,6 +1967,7 @@ export class Game {
       this.drawDecor(ctx, d, t);
     }
     this.drawGround(ctx, x0, x1);
+    this.drawSetPieces(ctx, x0, x1, t);
     for (const pl of w.platforms) if (pl.x + pl.w >= x0 - 50 && pl.x <= x1 + 50) A.platformRopes(ctx, pl);
     for (const pl of w.platforms) {
       if (pl.x + pl.w < x0 - 50 || pl.x > x1 + 50) continue;
@@ -2048,6 +2222,20 @@ export class Game {
     ctx.beginPath();
     for (let x = x0 - 20; x <= x1 + 20; x += 10) ctx.lineTo(x, cy(x) - 1);
     ctx.stroke();
+  }
+
+  /** Schanze (Fahne, Schlitten) und Seilbahn (Seil, Räder, Mast) – hinter den Plattformen. */
+  drawSetPieces(ctx, x0, x1, t) {
+    const w = this.world;
+    const gy = (x) => w.ground.heightAt(x) ?? 440;
+    for (const r of w.ramps) {
+      if (r.x > x0 - 120 && r.x < x1 + 120) A.skiJump(ctx, r.x, r.y, t);
+      if (r.sled != null && r.sled > x0 - 80 && r.sled < x1 + 80) A.sled(ctx, r.sled, gy(r.sled));
+    }
+    for (const pl of w.platforms) {
+      if (!pl.ride || Math.min(pl.bx, pl.ride.to[0]) - 120 > x1 || Math.max(pl.bx, pl.ride.to[0]) + pl.w + 220 < x0) continue;
+      A.cableway(ctx, pl, t, gy);
+    }
   }
 
   drawIcicles(ctx, x0, x1, t) {
@@ -2366,6 +2554,17 @@ export class Game {
           break;
         case 'flash':
           A.glow(ctx, q.x, q.y, q.size * (0.6 + 0.4 * (1 - a)), q.color, 1);
+          break;
+        case 'streak':
+          // Wind-/Tempo-Streifen: kurzer Strich, blendet am Ende aus
+          ctx.globalAlpha = Math.min(1, (2 * q.life) / q.max) * (q.alpha ?? 0.55);
+          ctx.strokeStyle = q.color;
+          ctx.lineWidth = q.lw || 2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(q.x, q.y);
+          ctx.lineTo(q.x + q.size * (q.vx < 0 ? 1 : -1), q.y + Math.sin(q.life * 9) * 3);
+          ctx.stroke();
           break;
         case 'text':
           ctx.font = `bold ${q.size}px ${FONT}`;

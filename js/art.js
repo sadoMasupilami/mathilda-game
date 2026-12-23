@@ -1305,6 +1305,135 @@ export function trampoline(ctx, x, y, sq) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Erlebnisse in den Welten: Schanze, Schlitten, Seilbahn
+// ---------------------------------------------------------------------------
+/** Schanze: rot-weiße Fahnenstange mit flatterndem Wimpel und Schneekante an der Absprungkante. */
+export function skiJump(ctx, x, y, t) {
+  const px = x + 10;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(x + 13, y + 1, 12, 4.5, 0, 0, TAU);
+  ctx.fill();
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 ? '#ffffff' : '#e04848';
+    ctx.fillRect(px - 2, y - 60 + i * 10, 4, 10);
+  }
+  ctx.fillStyle = '#e04848';
+  ctx.beginPath();
+  ctx.moveTo(px + 2, y - 60);
+  ctx.lineTo(px + 24, y - 53 + Math.sin(t * 8) * 2.5);
+  ctx.lineTo(px + 2, y - 45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#f5f9ff';
+  circle(ctx, px, y - 61, 3.5);
+  ctx.fill();
+}
+
+/** Roter Holzschlitten (Deko oben am Rodelhang). */
+export function sled(ctx, x, y) {
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#6b4a2b';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 22, y - 2);
+  ctx.lineTo(x + 16, y - 2);
+  ctx.quadraticCurveTo(x + 27, y - 2, x + 24, y - 13);
+  ctx.moveTo(x - 14, y - 2);
+  ctx.lineTo(x - 14, y - 10);
+  ctx.moveTo(x, y - 2);
+  ctx.lineTo(x, y - 10);
+  ctx.moveTo(x + 12, y - 2);
+  ctx.lineTo(x + 12, y - 10);
+  ctx.stroke();
+  ctx.fillStyle = '#d0473c';
+  rr(ctx, x - 20, y - 15, 38, 6, 3);
+  ctx.fill();
+  ctx.fillStyle = '#f5f9ff';
+  rr(ctx, x - 17, y - 18, 28, 4, 2);
+  ctx.fill();
+  ctx.strokeStyle = '#8a6a4a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x + 24, y - 13);
+  ctx.quadraticCurveTo(x + 34, y - 10, x + 38, y);
+  ctx.stroke();
+}
+
+/** Höhe des Seils über dem Gondel-Brett (Gondel-Rahmen und Seil müssen zusammenpassen). */
+export const GONDOLA_H = 140;
+
+function cableWheel(ctx, x, y, rot) {
+  ctx.fillStyle = '#3d2f22';
+  circle(ctx, x, y, 11);
+  ctx.fill();
+  ctx.fillStyle = '#b0875a';
+  circle(ctx, x, y, 7);
+  ctx.fill();
+  ctx.strokeStyle = '#3d2f22';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const a = rot + (i * TAU) / 3;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
+  }
+  ctx.stroke();
+}
+
+/** Seilbahn: Seil mit Rädern, oben am Baumhaus aufgehängt, unten ein Holzbock. gy(x) = Bodenhöhe. */
+export function cableway(ctx, p, t, gy) {
+  const H = GONDOLA_H;
+  const ax = p.bx + p.w / 2;
+  const ay = p.by - H;
+  const bx = p.ride.to[0] + p.w / 2;
+  const by = p.ride.to[1] - H;
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const ux = (bx - ax) / len;
+  const uy = (by - ay) / len;
+  const sx = ax - ux * 60;
+  const sy = ay - uy * 60;
+  const ex = bx + ux * 150;
+  const ey = by + uy * 150;
+  // Holzbock unten
+  const g = gy(ex) + 4;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#7a5434';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(ex - 22, g);
+  ctx.lineTo(ex, ey);
+  ctx.lineTo(ex + 22, g);
+  ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  const my = ey + (g - ey) * 0.55;
+  ctx.moveTo(ex - 12, my);
+  ctx.lineTo(ex + 12, my);
+  ctx.stroke();
+  ctx.fillStyle = '#f5f9ff';
+  rr(ctx, ex - 30, g - 6, 60, 9, 4);
+  ctx.fill();
+  // Halterung oben: kleiner Holzkasten mit Schneehaube
+  ctx.fillStyle = '#8a5a32';
+  rr(ctx, sx - 16, sy - 14, 30, 30, 5);
+  ctx.fill();
+  ctx.fillStyle = '#f5f9ff';
+  rr(ctx, sx - 19, sy - 19, 36, 9, 4);
+  ctx.fill();
+  // Seil
+  ctx.strokeStyle = '#4a3a2a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(ex, ey);
+  ctx.stroke();
+  const rot = (p.rs * len) / 11;
+  cableWheel(ctx, sx, sy, rot);
+  cableWheel(ctx, ex, ey, rot);
+}
+
 export function igloo(ctx, x, y, open, t, burst = 0) {
   // x = Mitte der Tür, Kuppel rechts davon; burst 0..1 = Iglu leuchtet auf, wenn Flocke drin ist
   const cx = x + 62;
@@ -1410,6 +1539,9 @@ export function igloo(ctx, x, y, open, t, burst = 0) {
   ctx.fill();
 }
 
+// Farben der Glockenspiel-Kristalle (Ton 0..4: G A H C D) – wie ein Regenbogen-Xylophon
+const NOTE_HUES = [0, 30, 52, 130, 205];
+
 /** Seile der Holzbretter – reichen bis aus dem Bild und werden vor allen Brettern gezeichnet. */
 export function platformRopes(ctx, p) {
   if (p.kind !== 'wood') return;
@@ -1493,10 +1625,14 @@ export function platformArt(ctx, p, t) {
       break;
     }
     case 'crystal': {
-      glow(ctx, x + w / 2, y + 8, w * 0.8, 'rgba(150,120,255,0.35)', 0.8 + 0.2 * Math.sin(t * 2 + x));
+      // Glockenspiel-Kristalle (note) sind bunt wie ein Spielzeug-Xylophon; ring = leuchtet nach dem Klang
+      const ring = Math.min(1.5, p.ring || 0);
+      const hue = p.note !== undefined ? NOTE_HUES[p.note % NOTE_HUES.length] : null;
+      const glowCol = hue === null ? 'rgba(150,120,255,0.35)' : `hsla(${hue},95%,68%,0.45)`;
+      glow(ctx, x + w / 2, y + 8, w * (0.8 + 0.4 * ring), glowCol, Math.min(1, 0.8 + 0.2 * Math.sin(t * 2 + x) + ring * 0.8));
       const g = ctx.createLinearGradient(0, y, 0, y + 26);
-      g.addColorStop(0, '#d9ccff');
-      g.addColorStop(1, '#6d58c9');
+      g.addColorStop(0, hue === null ? '#d9ccff' : `hsl(${hue},90%,86%)`);
+      g.addColorStop(1, hue === null ? '#6d58c9' : `hsl(${hue},65%,50%)`);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -1509,6 +1645,62 @@ export function platformArt(ctx, p, t) {
       ctx.fill();
       ctx.fillStyle = '#f2f6ff';
       rr(ctx, x - 2, y - 5, w + 4, 8, 4);
+      ctx.fill();
+      if (ring > 0.5) {
+        ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, ring - 0.3).toFixed(2)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x + 4, y + 6);
+        ctx.lineTo(x + w - 4, y + 6);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'gondola': {
+      // Kleine Gondel: Laufrolle am Seil, Holzrahmen mit rotem Dach, rotes Brett mit Schnee
+      const H = GONDOLA_H;
+      const cx = x + w / 2;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#8a5a32';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y);
+      ctx.lineTo(x + 6, y - H + 30);
+      ctx.moveTo(x + w - 6, y);
+      ctx.lineTo(x + w - 6, y - H + 30);
+      ctx.stroke();
+      ctx.strokeStyle = '#3d2f22';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx, y - H);
+      ctx.lineTo(cx, y - H + 20);
+      ctx.stroke();
+      ctx.fillStyle = '#c0453a';
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y - H + 34);
+      ctx.quadraticCurveTo(cx, y - H + 6, x + w + 6, y - H + 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f5f9ff';
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y - H + 26);
+      ctx.quadraticCurveTo(cx, y - H + 4, x + w - 4, y - H + 26);
+      ctx.quadraticCurveTo(cx, y - H + 14, x + 4, y - H + 26);
+      ctx.fill();
+      ctx.fillStyle = '#3d2f22';
+      circle(ctx, cx, y - H, 6);
+      ctx.fill();
+      ctx.fillStyle = '#c9a46a';
+      circle(ctx, cx, y - H, 2.5);
+      ctx.fill();
+      ctx.fillStyle = '#c0453a';
+      rr(ctx, x, y, w, 14, 4);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      rr(ctx, x, y + 9, w, 5, 2);
+      ctx.fill();
+      ctx.fillStyle = '#f5f9ff';
+      rr(ctx, x - 3, y - 6, w + 6, 10, 5);
       ctx.fill();
       break;
     }

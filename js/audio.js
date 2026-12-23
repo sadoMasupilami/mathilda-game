@@ -443,6 +443,71 @@ export class Sound {
         ['B5', 'D6', 'G6'].forEach((nm) => this.tone({ freq: f(nm), dur: 1.1, vol: 0.06, when: 0.5 }));
         this.duck(1.8);
         break;
+      case 'whoosh':
+        // Schanze: Absprung mit Rauschen nach oben
+        this.noise({ dur: 0.5, vol: 0.22, type: 'bandpass', fr: 700, to: 2600, q: 1.2 });
+        this.tone({ freq: 392, slide: 784, dur: 0.35, vol: 0.08, type: 'triangle' });
+        break;
+      case 'wind': {
+        // Sturmböe: Das Rauschen schwillt schon VOR der Böe an (arg = Vorwarnzeit in s), dann ca. 2,6 s Sturm
+        if (!this.noiseBuf) break;
+        const warn = typeof arg === 'number' ? arg : 0.8;
+        const t0 = ctx.currentTime;
+        const end = t0 + warn + 3;
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        src.loop = true;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 0.8;
+        bp.frequency.setValueAtTime(300, t0);
+        bp.frequency.exponentialRampToValueAtTime(900, t0 + warn + 0.4);
+        bp.frequency.exponentialRampToValueAtTime(450, end);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.1, t0 + warn * 0.6);
+        g.gain.exponentialRampToValueAtTime(0.2, t0 + warn + 0.4);
+        g.gain.setValueAtTime(0.2, t0 + warn + 2.2);
+        g.gain.exponentialRampToValueAtTime(0.0001, end);
+        src.connect(bp).connect(g).connect(this.sfxGain);
+        src.start(t0, Math.random() * 1.5);
+        src.stop(end + 0.05);
+        // leises Heulen im Sturm
+        this.tone({ freq: 620, slide: 980, dur: 1.8, vol: 0.022, attack: 0.6, when: warn, vib: 30, vibRate: 5 });
+        break;
+      }
+      case 'chime': {
+        // Kristall-Glockenspiel: arg = Ton 0..7 (G A H C D E Fis G, passt zur Musik in G-Dur)
+        const CH = ['G5', 'A5', 'B5', 'C6', 'D6', 'E6', 'F#6', 'G6'];
+        const fr = f(CH[clampI(arg, 0, CH.length - 1)]);
+        this.tone({ freq: fr, dur: 0.9, vol: 0.13 });
+        this.tone({ freq: fr * 2.76, dur: 0.3, vol: 0.03 });
+        this.tone({ freq: fr * 2, dur: 0.15, vol: 0.03, type: 'triangle' });
+        break;
+      }
+      case 'entchen': {
+        // Belohnung nach der Kristall-Treppe: „(Ent-)chen, schwim-men auf dem See“ = D – E E E E – D
+        const q = 0.28;
+        const seq = [['D6', 2, 2], ['E6', 4, 1], ['E6', 5, 1], ['E6', 6, 1], ['E6', 7, 1], ['D6', 8, 4]];
+        for (const [nm, at, len] of seq) {
+          const fr = f(nm);
+          this.tone({ freq: fr, dur: len * q + 0.5, vol: 0.12, when: at * q });
+          this.tone({ freq: fr * 2.76, dur: 0.3, vol: 0.025, when: at * q });
+          this.tone({ freq: fr * 2, dur: 0.15, vol: 0.03, type: 'triangle', when: at * q });
+        }
+        this.tone({ freq: f('B5'), dur: 1.5, vol: 0.05, type: 'triangle', when: 8 * q });
+        this.tone({ freq: f('G5'), dur: 1.5, vol: 0.05, type: 'triangle', when: 8 * q });
+        this.duck(3.4);
+        break;
+      }
+      case 'gondola':
+        // Seilbahn-Glocke: „Bim-bam“ bei der Abfahrt (mit Knarzen), „bam-bim“ bei der Ankunft (arg = 1)
+        (arg ? ['D6', 'G6'] : ['G6', 'D6']).forEach((nm, i) => {
+          this.tone({ freq: f(nm), dur: 0.55, vol: 0.09, when: i * 0.22 });
+          this.tone({ freq: f(nm) * 2.4, dur: 0.18, vol: 0.02, when: i * 0.22 });
+        });
+        if (!arg) this.noise({ dur: 0.45, vol: 0.07, type: 'bandpass', fr: 420, to: 180, q: 3 });
+        break;
       case 'click':
         this.tone({ freq: 900, dur: 0.05, vol: 0.06, type: 'triangle' });
         break;

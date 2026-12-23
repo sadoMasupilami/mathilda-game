@@ -153,11 +153,15 @@ export class World {
       py: p.y,
       dx: 0,
       dy: 0,
+      // Seilbahn (ride): Fahrt 0..1, Wartezeit, Leerlaufzeit – nie in p.ride speichern (gehört zu LEVELS)
+      rs: 0,
+      rwait: 0,
+      ridle: 0,
     }));
     this.flakes = buildFlakes(def.flakes || [], this.ground);
     this.parts = def.parts.map((p) => ({ id: p.id, x: p.x, y: p.y ?? gy(p.x) - (p.h || 60), got: false }));
     this.checkpoints = (def.checkpoints || []).map((x) => ({ x, y: gy(x), lit: false }));
-    this.signs = (def.signs || []).map((s) => ({ ...s, y: gy(s.x), show: 0 }));
+    this.signs = (def.signs || []).map((s) => ({ ...s, y: s.y ?? gy(s.x), show: 0 }));
     this.fires = (def.fires || []).map((x) => ({ x, y: gy(x) }));
     this.springs = (def.springs || []).map((s) => ({ x: s.x, y: s.y ?? gy(s.x), sq: 0 }));
     const r = rng(def.id * 31 + 7);
@@ -196,12 +200,17 @@ export class World {
     // Geheime goldene Schneeflocke (zählt nicht zu den normalen Flocken)
     this.gold = def.gold ? { x: def.gold.x, y: def.gold.y, got: false } : null;
     this.teach = this.buildTeach(def.teach);
+    // Schanzen: Wer darüber rollt, wird hoch und weit geworfen
+    this.ramps = (def.ramps || []).map((r) => ({ x: r.x, y: gy(r.x), v: r.v || 640, vx: r.vx || 440, cool: 0, sled: r.sled ?? null }));
+    // Sturm-Zonen: t0 = Start des Böen-Takts (beginnt, wenn Flocke ankommt)
+    this.winds = (def.winds || []).map((z) => ({ ...z, t0: null, gust: 0, warnK: 0, n: -1 }));
 
     const avoid = [
       ...this.fires.map((f) => [f.x, 80]),
       ...this.springs.map((s) => [s.x, 60]),
       ...this.checkpoints.map((c) => [c.x, 60]),
       ...this.signs.map((s) => [s.x, 60]),
+      ...this.ramps.map((r) => [r.x, 90]),
       [this.exit.x + 60, 190],
       ...(def.decor || []).map((d) => [d.x, 110]),
     ];
@@ -228,7 +237,7 @@ export class World {
     return null;
   }
 
-  updatePlatforms(t) {
+  updatePlatforms(t, player = null) {
     const dt = this.lastT != null ? Math.max(0, t - this.lastT) : 0;
     this.lastT = t;
     for (const p of this.platforms) {
@@ -240,10 +249,63 @@ export class World {
         const k = p.still ? (p.stillK = Math.max(0, (p.stillK ?? 1) - dt / 1.5)) : 1;
         p.x = p.bx + (p.move.ax || 0) * k * Math.sin(ph);
         p.y = p.by + (p.move.ay || 0) * k * Math.sin(ph);
+      } else if (p.ride) {
+        // Seilbahn: fährt los, wenn Flocke kurz draufsteht; leer kommt sie nach 2 s zurück
+        const len = Math.hypot(p.ride.to[0] - p.bx, p.ride.to[1] - p.by);
+        const on = !!player && player.state === 'play' && player.onGround && player.support === p;
+        if (on) {
+          p.ridle = 0;
+          p.rwait += dt;
+          if (p.rwait > 0.35) p.rs = Math.min(1, p.rs + (dt * p.ride.speed) / len);
+        } else {
+          p.rwait = 0;
+          p.ridle += dt;
+          if (p.ridle > 2) p.rs = Math.max(0, p.rs - (dt * p.ride.speed * 1.5) / len);
+        }
+        const e = p.rs * p.rs * (3 - 2 * p.rs);
+        p.x = p.bx + (p.ride.to[0] - p.bx) * e;
+        p.y = p.by + (p.ride.to[1] - p.by) * e;
       }
       p.dx = p.x - p.px;
       p.dy = p.y - p.py;
     }
+  }
+
+  /**
+   * Böen-Takt der Sturm-Zonen weiterzählen (einmal pro Physik-Schritt).
+   * px: Flockes x; active: false, wenn gerade nicht gespielt wird (dann ist es windstill).
+   * Takt: warn (Vorwarnung, noch kein Druck) → on (Böe) → off (Pause).
+   */
+  updateWind(px, active = true) {
+    for (const z of this.winds) {
+      const warn = z.warn ?? 0.8;
+      const per = warn + z.on + z.off;
+      if (!active || px < z.x1 - 320) z.t0 = null;
+      else if (z.t0 === null && px >= z.x1 - 120) z.t0 = this.time;
+      const near = active && z.t0 !== null && px > z.x1 - 320 && px < z.x2 + 80;
+      if (!near) {
+        z.gust = 0;
+        z.warnK = 0;
+        continue;
+      }
+      const tt = this.time - z.t0;
+      z.n = Math.floor(tt / per);
+      const ph = tt - z.n * per;
+      z.warnK = ph < warn ? ph / warn : 0;
+      const g = ph - warn;
+      z.gust = g >= 0 && g < z.on ? Math.min(1, g / 0.4, (z.on - g) / 0.4) : 0;
+    }
+  }
+
+  /** Wind-Beschleunigung an Stelle x in px/s² (negativ = bläst nach links). */
+  windAt(x) {
+    let a = 0;
+    for (const z of this.winds) {
+      if (!z.gust || x < z.x1 || x > z.x2) continue;
+      const edge = Math.min(1, (x - z.x1) / 80, (z.x2 - x) / 80);
+      a += (z.dir || -1) * z.force * edge * z.gust;
+    }
+    return a;
   }
 
   get deathY() {

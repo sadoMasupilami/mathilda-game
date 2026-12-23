@@ -42,6 +42,12 @@ const row = (x, n, dx = 50, h = 40) => ({ row: [x, n, dx, h] });
 const arc = (x1, x2, n, peak = 120) => ({ arc: [x1, x2, n, peak] });
 const at = (x, y) => ({ at: [x, y] });
 const line = (x, y, n, dx, dy) => ({ line: [x, y, n, dx, dy] });
+// Flocken-Bilder: Punkte relativ zur Mitte (Herz, Stern)
+const SHAPES = {
+  heart: [[0, -22], [-24, -40], [-48, -28], [-52, -2], [-36, 24], [-18, 44], [0, 60], [18, 44], [36, 24], [52, -2], [48, -28], [24, -40]],
+  star: [[0, -60], [15, -21], [57, -19], [25, 8], [35, 49], [0, 26], [-35, 49], [-25, 8], [-57, -19], [-15, -21]],
+};
+const shape = (x, y, name) => SHAPES[name].map(([dx, dy]) => at(x + dx, y + dy));
 
 export const LEVELS = [
   // -------------------------------------------------------------------------
@@ -57,7 +63,7 @@ export const LEVELS = [
     start: 140,
     ground: [
       { pts: [[-60, 440], [500, 440], [750, 410], [1000, 440], [1250, 400], [1450, 440], [1560, 440]] },
-      { pts: [[1680, 440], [1900, 440], [2150, 380], [2400, 330], [2600, 330], [2850, 400], [3050, 440], [3300, 440]] },
+      { pts: [[1680, 440], [1900, 440], [2150, 380], [2400, 330], [2600, 330], [2950, 425], [3150, 442], [3300, 420]] },
       { pts: [[3450, 440], [3700, 440], [3950, 420], [4200, 440], [4500, 440], [4800, 380], [5360, 380]] },
     ],
     platforms: [
@@ -72,14 +78,16 @@ export const LEVELS = [
     flakes: [
       row(320, 5, 45), row(700, 4, 50, 45), arc(1520, 1720, 5, 120), row(1760, 4, 45),
       row(2050, 6, 50), at(2430, 236), at(2570, 236), row(2650, 4, 50),
-      arc(3260, 3490, 5, 130), at(3645, 300), at(3700, 300), at(3860, 210), at(3920, 210),
-      at(4120, 128), at(4270, 128), row(4300, 5, 50), row(4560, 4, 50),
+      at(3330, 352), at(3390, 318), at(3450, 298), at(3510, 296), at(3570, 312), // Flugbahn über der Schanze
+      at(3645, 300), at(3700, 300), at(3860, 210), at(3920, 210),
+      at(4120, 128), at(4270, 128), row(4300, 5, 50), ...shape(4560, 325, 'heart'),
     ],
     checkpoints: [1320, 1900, 3060, 3520],
     signs: [
       { x: 250, text: 'Rollen mit  ←  →', touch: 'Rollen: ◀ ▶ drücken' },
       { x: 1210, text: 'Springen mit  ↑  oder Leertaste', touch: 'Springen: ⬆ drücken', range: 300 },
       { x: 1990, text: 'Hüpf auf die Krähe drauf!' },
+      { x: 2690, range: 110, text: 'Rodelhang!\nSaus runter und flieg!' },
       { x: 3520, text: 'Da oben glitzert etwas …', icon: '?' },
       { x: 4660, text: 'Alle Teile gefunden?\nDann ab ins Iglu!' },
     ],
@@ -93,6 +101,8 @@ export const LEVELS = [
     jumpHint: { from: 1000, to: 1700 },
     decor: [{ type: 'hut', x: 620 }],
     teach: { type: 'pit' },
+    // Schanze am Ende des Rodelhangs: Wer darüber rollt, fliegt über das Wasser (sled: Deko-Schlitten oben)
+    ramps: [{ x: 3285, sled: 2615 }],
   },
   // -------------------------------------------------------------------------
   {
@@ -118,6 +128,8 @@ export const LEVELS = [
       { x: 3600, y: 270, w: 120, kind: 'wood' },
       { x: 4350, y: 420, w: 190, kind: 'wood' },
       { x: 5080, y: 310, w: 150, kind: 'wood' },
+      // Seilbahn: fährt vom Baumhaus über Wald und Bach, sobald Flocke draufsteht
+      { x: 3362, y: 100, w: 84, kind: 'gondola', ride: { to: [4545, 400], speed: 380 } },
     ],
     parts: [
       { id: 'augen', x: 2550, y: 285 },
@@ -129,15 +141,19 @@ export const LEVELS = [
       row(2200, 5, 45), at(2490, 280), at(2610, 280), at(2810, 290), at(2860, 290), at(2910, 290),
       at(3020, 210), at(3070, 210), at(3120, 210), line(3200, 330, 4, 0, -70), at(3160, 60), at(3220, 60),
       at(3450, 140), at(3510, 140), at(3630, 230), at(3690, 230), row(3800, 6, 50),
-      arc(4280, 4410, 3, 100), arc(4450, 4580, 3, 100), row(4640, 2, 40), arc(4840, 4960, 3, 120),
+      arc(4280, 4410, 3, 100), arc(4450, 4580, 3, 100), row(4700, 2, 40), arc(4900, 5020, 3, 120),
       at(5110, 270), at(5200, 270), row(5350, 6, 50),
+      // Flocken-Band an der Seilbahn (jede klingt einen Ton höher)
+      at(3445, 70), at(3553, 98), at(3711, 138), at(3897, 185), at(4094, 235), at(4280, 282), at(4438, 322), at(4546, 350),
     ],
     checkpoints: [1560, 2030, 2950, 3640, 4610],
     signs: [
       { x: 260, text: 'Vorsicht, Feuer ist heiß!\nSpring drüber!' },
       { x: 3080, text: 'Trampolin! Spring drauf\nund flieg nach oben!' },
+      // Schild oben auf dem Baumhaus (nur zu sehen, wenn Flocke oben ist)
+      { x: 3345, y: 100, maxY: 200, range: 140, text: 'Seilbahn!\nRoll mit  →  drauf!', touch: 'Seilbahn!\nRoll mit ▶ drauf!' },
     ],
-    fires: [520, 3480, 4900],
+    fires: [520, 3480, 4960],
     springs: [{ x: 3200 }],
     crows: [{ x1: 1230, x2: 1420 }, { x1: 3760, x2: 4060 }],
     icicles: [],
@@ -186,7 +202,7 @@ export const LEVELS = [
     flakes: [
       row(150, 5, 50), row(950, 6, 80), arc(1470, 1670, 5, 120), row(1750, 4, 60),
       at(1940, 345), at(2060, 345), at(2440, 440), at(2720, 440), row(2950, 5, 60),
-      row(3500, 4, 70), arc(3770, 3950, 4, 110), row(4000, 4, 70),
+      ...shape(3640, 320, 'star'), arc(3770, 3950, 4, 110), row(4000, 4, 70),
       at(4430, 440), at(4640, 420), at(4815, 440), row(4950, 3, 50),
       at(5190, 300), at(5250, 300), at(5370, 210), at(5440, 210), row(5600, 5, 60),
     ],
@@ -229,6 +245,12 @@ export const LEVELS = [
       { x: 2120, y: 250, w: 170, kind: 'crystal' },
       { x: 3070, y: 400, w: 180, kind: 'crystal' },
       { x: 4250, y: 340, w: 120, kind: 'crystal' },
+      // Kristall-Glockenspiel: jede Stufe klingt (G A H C D – „Alle meine Entchen“)
+      { x: 5570, y: 380, w: 58, kind: 'crystal', note: 0 },
+      { x: 5645, y: 340, w: 58, kind: 'crystal', note: 1 },
+      { x: 5720, y: 300, w: 58, kind: 'crystal', note: 2 },
+      { x: 5795, y: 260, w: 58, kind: 'crystal', note: 3 },
+      { x: 5870, y: 220, w: 58, kind: 'crystal', note: 4 },
     ],
     parts: [
       { id: 'armL', x: 2215, y: 176 },
@@ -238,10 +260,14 @@ export const LEVELS = [
       row(150, 5, 50), row(560, 5, 70), arc(1370, 1590, 5, 130), row(1650, 4, 50),
       at(1960, 290), at(2030, 290), at(2160, 210), row(2250, 6, 60),
       arc(2970, 3110, 3, 90), at(3200, 330), arc(3240, 3320, 2, 80), row(3420, 4, 50), row(3540, 5, 90),
-      arc(4470, 4680, 5, 120), row(4750, 6, 60), row(5100, 5, 80), row(5600, 5, 60),
+      arc(4470, 4680, 5, 120), row(4750, 6, 60), row(5100, 5, 80),
+      at(5599, 340), at(5674, 300), at(5749, 260), at(5824, 220), at(5899, 180), // je eine über jeder Kristall-Stufe
     ],
     checkpoints: [1050, 1640, 2380, 3380, 4130, 4720],
-    signs: [{ x: 220, text: 'Eiszapfen fallen herunter!\nNicht stehen bleiben!' }],
+    signs: [
+      { x: 220, text: 'Eiszapfen fallen herunter!\nNicht stehen bleiben!' },
+      { x: 5540, range: 60, text: 'Hüpf die Kristalle hoch!\nHörst du das Lied?', touch: 'Hüpf mit ⬆ die Kristalle hoch!\nHörst du das Lied?' },
+    ],
     fires: [],
     springs: [],
     crows: [{ x1: 1760, x2: 1890 }],
@@ -290,6 +316,7 @@ export const LEVELS = [
     signs: [
       { x: 200, text: 'Hut und Besen sind\nganz oben verweht!' },
       { x: 2560, text: 'Mit dem Trampolin\nhoch zu den Wolken!' },
+      { x: 6235, range: 110, text: 'Achtung, Sturm!\nHalte  →  gedrückt!', touch: 'Achtung, Sturm!\nHalte ▶ gedrückt!' },
     ],
     fires: [1150, 4350, 5800],
     springs: [{ x: 2700 }],
@@ -298,5 +325,8 @@ export const LEVELS = [
     exit: 6760,
     gold: { x: 2620, y: -170 },
     decor: [{ type: 'hut', x: 900 }, { type: 'hut', x: 6550 }],
+    // Der Sturm ist zurück: Böen von rechts vor dem Iglu. Erst Vorwarnung (warn s: Streifen + Rauschen),
+    // dann Böe (on s), dann Pause (off s). Mit gedrücktem → kommt Flocke immer voran.
+    winds: [{ x1: 6270, x2: 6700, dir: -1, force: 650, warn: 0.8, on: 2.6, off: 1.4 }],
   },
 ];
