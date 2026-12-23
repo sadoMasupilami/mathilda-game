@@ -81,7 +81,8 @@ export class Game {
     this.bannerQ = [];
     this.say = null;
     this.fin = null;
-    this.motionMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    // Ruhige Bilder (Vertrag 1): main.js setzt this.calm aus den Einstellungen, bis dahin gilt die Geräte-Einstellung
+    this.calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     // Bildschirm/Bedienung (Vertrag 2): UI-Faktor, Safe-Area, Unterkante der HTML-Knöpfe
     this.uiK = 1;
     this.safe = { l: 0, r: 0, t: 0, b: 0 };
@@ -224,7 +225,8 @@ export class Game {
 
   initSnow() {
     const kind = this.bg ? this.bg.th.particles : 'snow';
-    const n = kind === 'snow' ? 110 : kind === 'sparkle' ? 50 : 70;
+    let n = kind === 'snow' ? 110 : kind === 'sparkle' ? 50 : 70;
+    if (this.calm) n = Math.round(n * 0.5);
     this.snow = [];
     for (let i = 0; i < n; i++) {
       this.snow.push({
@@ -306,6 +308,7 @@ export class Game {
     const b = { text, t: 0, dur, icon };
     if (queue && this.banner && this.banner.t < this.banner.dur - 0.6) this.bannerQ.push(b);
     else this.banner = b;
+    this.ui?.announce?.(text); // Bildschirmleser (Live-Region)
   }
 
   // ---------------------------------------------------------------------
@@ -639,8 +642,8 @@ export class Game {
     const [ax, ay] = this.partAnchor(pt.id);
     const bx = p.x + (pt.id === 'nase' && p.look < 0 ? -ax : ax);
     const by = p.y + ay;
-    this.particles.push({ x: bx, y: by, vx: 0, vy: 0, g: 0, life: 0.55, max: 0.55, size: 10, grow: 46, color: '#fff3a8', kind: 'ring' });
-    this.particles.push({ x: bx, y: by, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, size: 70, color: 'rgba(255,250,210,0.9)', kind: 'flash' });
+    this.particles.push({ x: bx, y: by, vx: 0, vy: 0, g: 0, life: 0.55, max: 0.55, size: 10, grow: this.calm ? 20 : 46, color: '#fff3a8', kind: 'ring' });
+    if (!this.calm) this.particles.push({ x: bx, y: by, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, size: 70, color: 'rgba(255,250,210,0.9)', kind: 'flash' });
     this.sparkle(bx, by, 18, '#fff3a8');
     if (p.onGround) {
       p.vy = -380;
@@ -743,9 +746,9 @@ export class Game {
     return Math.max(12 + (sf.t || 0) + 60 * k, this.hudBottom || 0) + 12 + 56 * k;
   }
 
-  /** Bildschirm wackeln lassen (nicht bei „Bewegung reduzieren“). */
+  /** Bildschirm wackeln lassen (nicht bei „Ruhige Bilder“). */
   addShake(a) {
-    if (this.motionMQ && this.motionMQ.matches) return;
+    if (this.calm) return;
     this.shake = Math.max(this.shake || 0, a);
   }
 
@@ -875,8 +878,9 @@ export class Game {
     const pal = ['#ff6b6b', '#ffd93b', '#6bd88a', '#5ab0ff', '#c58bff', '#ff9ad5'];
     const c1 = pal[Math.floor(Math.random() * pal.length)];
     const c2 = pal[Math.floor(Math.random() * pal.length)];
-    for (let i = 0; i < 44; i++) {
-      const a = (i / 44) * TAU + Math.random() * 0.12;
+    const n = this.calm ? 24 : 44; // Ruhige Bilder: weniger Funken, kein heller Blitz
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + Math.random() * 0.12;
       const sp = (i % 2 ? 230 : 150) + Math.random() * 80;
       this.particles.push({
         x,
@@ -892,8 +896,8 @@ export class Game {
         kind: 'spark',
       });
     }
-    this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, size: 130, color: 'rgba(255,250,220,0.9)', kind: 'flash' });
-    this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0.55, max: 0.55, size: 8, grow: 110, color: c1, kind: 'ring' });
+    if (!this.calm) this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, size: 130, color: 'rgba(255,250,220,0.9)', kind: 'flash' });
+    this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0.55, max: 0.55, size: 8, grow: this.calm ? 60 : 110, color: c1, kind: 'ring' });
     if (!quiet) this.sound.sfx('firework');
   }
 
@@ -1093,7 +1097,7 @@ export class Game {
     if (this.say && this.say.t > 0 && !signUp && p.state !== 'sink' && p.state !== 'melt' && p.state !== 'rescue') {
       const sy = this.say;
       const a = clamp(Math.min(sy.t / 0.15, (sy.dur - sy.t) / 0.3), 0, 1);
-      const pop = sy.t < 0.25 ? 0.7 + 0.3 * Math.sin((sy.t / 0.25) * Math.PI * 0.5) * 1.06 : 1;
+      const pop = sy.t < 0.25 && !this.calm ? 0.7 + 0.3 * Math.sin((sy.t / 0.25) * Math.PI * 0.5) * 1.06 : 1;
       // einmal neben Flocke gerückt, bleibt der Spruch dort (kein Hin- und Herspringen)
       sy.side = this.drawBubble(ctx, sy.text, null, a, pop, k, sy.side);
     } else if (this.state === 'play' && p.state === 'play' && p.idleT > 6 && this.world.parts.some((q) => !q.got) && !signUp) {
@@ -1106,7 +1110,7 @@ export class Game {
     if (this.state === 'finale' && f && !f.done && f.t > 1.5) {
       const sf = this.safe || {};
       ctx.save();
-      ctx.globalAlpha = Math.min(1, (f.t - 1.5) / 0.5) * (0.75 + 0.25 * Math.sin(this.t * 4));
+      ctx.globalAlpha = Math.min(1, (f.t - 1.5) / 0.5) * (this.calm ? 1 : 0.75 + 0.25 * Math.sin(this.t * 4));
       ctx.font = `bold ${Math.round(16 * k)}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2717,7 +2721,7 @@ export class Game {
           a = 0.32 * ic.grow;
         } else if (ic.state === 'shake') {
           rx = 22;
-          a = 0.45 + 0.2 * Math.sin(t * 30);
+          a = this.calm ? 0.55 : 0.45 + 0.2 * Math.sin(t * 30);
         } else if (ic.state === 'fall') {
           const k = clamp((ic.y + ic.len - ic.top) / Math.max(1, gy - ic.top), 0, 1);
           rx = 14 + 14 * k;
@@ -2731,13 +2735,19 @@ export class Game {
         ctx.ellipse(ic.x, gy + 3, rx * 0.55, 3, 0, 0, TAU);
         ctx.fill();
         if (ic.state === 'shake') {
-          ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = 'rgba(255,110,110,0.75)';
-          ctx.lineWidth = 2;
+          // Warnring: dunkel und gelb gestrichelt – auch bei Rot-Grün-Schwäche gut zu sehen
           ctx.beginPath();
           ctx.ellipse(ic.x, gy + 3, rx + 5, 8, 0, 0, TAU);
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = '#1b2050';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.lineDashOffset = 5;
+          ctx.strokeStyle = '#ffd84a';
+          ctx.lineWidth = 2;
           ctx.stroke();
           ctx.setLineDash([]);
+          ctx.lineDashOffset = 0;
         }
       }
       if (ic.state === 'hang') {
@@ -3164,7 +3174,8 @@ export class Game {
       ctx.save();
       ctx.globalAlpha = e;
       ctx.translate(sx, sy + (bh * k) / 2);
-      ctx.scale(k * (0.85 + 0.15 * e), k * (0.85 + 0.15 * e));
+      const grow = this.calm ? 1 : 0.85 + 0.15 * e;
+      ctx.scale(k * grow, k * grow);
       A.rr(ctx, -bw / 2, -bh / 2, bw, bh, 14);
       ctx.fillStyle = 'rgba(255,255,255,0.96)';
       ctx.fill();
@@ -3221,7 +3232,7 @@ export class Game {
     const ax = clamp(sx, safe.l + 50 * k, this.W - safe.r - 50 * k);
     const ay = clamp(sy, topLimit, Math.max(topLimit, bottomLimit));
     const ang = Math.atan2(sy - ay, sx - ax);
-    const pulse = k * (1 + 0.08 * Math.sin(this.t * 6));
+    const pulse = k * (this.calm ? 1 : 1 + 0.08 * Math.sin(this.t * 6));
     ctx.save();
     ctx.translate(ax, ay);
     ctx.scale(pulse, pulse);
@@ -3266,7 +3277,7 @@ export class Game {
       // erst „gefunden“, wenn das fliegende Teil angekommen ist
       const got = pt.got && !this.flyers.some((f) => f.slot === i);
       const sp = this.slotPop[i] || 0;
-      const pop = sp > 0 ? 1 + 0.3 * Math.sin(Math.PI * (1 - sp / 0.35)) : 1;
+      const pop = sp > 0 && !this.calm ? 1 + 0.3 * Math.sin(Math.PI * (1 - sp / 0.35)) : 1;
       ctx.save();
       ctx.translate(20 + i * slotW, 30);
       ctx.scale(pop, pop);
@@ -3352,9 +3363,9 @@ export class Game {
       if (sp > 0) A.glow(ctx, sx, sy, 26, 'rgba(255,225,120,0.95)', sp);
       ctx.save();
       ctx.translate(sx, sy);
-      const sc = 1 + 0.8 * Math.sin(Math.PI * sp) * sp;
+      const sc = this.calm ? 1 : 1 + 0.8 * Math.sin(Math.PI * sp) * sp;
       ctx.scale(sc, sc);
-      ctx.rotate(sp * 1.2);
+      if (!this.calm) ctx.rotate(sp * 1.2);
       this.star5(ctx, 0, 0, 9.5, on ? '#ffc928' : '#d3deec', on ? '#d48a00' : 'rgba(110,140,180,0.75)');
       ctx.restore();
     });
@@ -3367,7 +3378,7 @@ export class Game {
     const inT = Math.min(1, b.t / 0.3);
     const outT = Math.min(1, (b.dur - b.t) / 0.4);
     const e = Math.min(inT, outT);
-    const s = 0.7 + 0.3 * (1 - Math.pow(1 - inT, 3)) * (inT < 1 ? 1.08 : 1);
+    const s = this.calm ? 1 : 0.7 + 0.3 * (1 - Math.pow(1 - inT, 3)) * (inT < 1 ? 1.08 : 1);
     ctx.save();
     ctx.globalAlpha = clamp(e, 0, 1);
     ctx.font = `bold 24px ${FONT}`;

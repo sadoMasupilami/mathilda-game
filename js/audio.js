@@ -223,14 +223,9 @@ export class Sound {
 
   /** Musik-Farbe je Welt: 'menu', 'meadow', 'forest', 'lake', 'cave', 'summit'. */
   setTheme(key) {
-    // Ein neuer Bildschirm heißt: keine Pause mehr
-    const wasPaused = this.paused;
-    this.paused = false;
+    // Ob die Musik pausiert, entscheidet allein main.js (syncAudioPause) über setPaused()
     const mt = MUSIC[key] || MUSIC.meadow;
-    if (mt === this.mt) {
-      if (wasPaused) this._musicLevel(0.35);
-      return;
-    }
+    if (mt === this.mt) return;
     this.theme = MUSIC[key] ? key : 'meadow';
     this.mt = mt;
     this.beatDur = 60 / mt.bpm;

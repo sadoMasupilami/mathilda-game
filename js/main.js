@@ -40,6 +40,18 @@ const store = {
   },
 };
 
+// Einstellungen (Vertrag 1): stehen im Spielstand, bleiben beim Löschen des Spielstands aber erhalten
+function cleanSettings(v) {
+  const s = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  return {
+    ...s,
+    assist: s.assist === true,
+    calm: ['auto', 'on', 'off'].includes(s.calm) ? s.calm : 'auto',
+    lefty: s.lefty === true,
+    autoRead: s.autoRead === true,
+  };
+}
+
 function loadProgress() {
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   let d = {};
@@ -60,6 +72,8 @@ function loadProgress() {
     gold: obj(d.gold),
     story: !!d.story,
     look: { ...look, scarf: SCARVES.some((s) => s.key === look.scarf) ? look.scarf : 'red' },
+    settings: cleanSettings(d.settings),
+    learned: obj(d.learned),
   };
 }
 const progress = loadProgress();
@@ -400,6 +414,13 @@ const ui = {
   levelComplete(stats) {
     onLevelComplete(stats);
   },
+  // Vertrag 2: Das Kind hat etwas gelernt (z. B. 'pit', 'fire') – einmal merken, auch über das Neuladen hinaus
+  learned(type) {
+    if (!type || progress.learned[type]) return;
+    progress.learned[type] = true;
+    saveProgress();
+  },
+  // ui.say(text, kind) und ui.announce(text) kommen weiter unten (Abschnitt „Vorlesen im Spiel“)
 };
 const game = new Game(canvas, input, sound, ui);
 window.__flocke = game; // praktisch zum Testen
@@ -412,6 +433,7 @@ function applyLook() {
   game.look.scarf = progress.look.scarf;
 }
 applyLook();
+game.learned = progress.learned; // Vertrag 2: das Spiel liest this.learned?.[type]
 
 let currentLevel = 0;
 
@@ -457,8 +479,7 @@ function show(id) {
   // Im Pausenmenü ist der Pause-Knopf an derselben Stelle der Weiter-Knopf
   $('#btn-pause').setAttribute('aria-label', id === 'scr-pause' ? 'Weiter' : 'Pause');
   stopCelebration();
-  // Musik: im Pausenmenü anhalten, sonst passend zum Bildschirm
-  sound.setPaused?.(id === 'scr-pause');
+  // Musik passend zum Bildschirm (ob sie pausiert, entscheidet allein syncAudioPause)
   if (MENU_SCREENS.includes(body.dataset.screen)) sound.setTheme?.('menu');
   else if (body.dataset.screen === 'intro' || body.dataset.screen === 'game') sound.setTheme?.(LEVELS[currentLevel].theme);
 }
@@ -475,6 +496,9 @@ function stopCelebration() {
 
 function updateMuteUI() {
   body.classList.toggle('muted', sound.muted);
+  $('#btn-sound').setAttribute('aria-pressed', String(!sound.muted));
+  if (sound.muted) Speech.stop(); // Ton aus heißt: auch nichts vorlesen
+  renderSettings();
 }
 updateMuteUI();
 
@@ -484,6 +508,7 @@ function updateMusicUI() {
   b.hidden = typeof sound.setMusicOn !== 'function';
   b.textContent = `♪ Musik: ${sound.musicOn === false ? 'aus' : 'an'}`;
   b.classList.toggle('off', sound.musicOn === false);
+  renderSettings();
 }
 updateMusicUI();
 
@@ -548,11 +573,12 @@ function showMap() {
     const gold = !!progress.gold[lvl.id];
     const btn = document.createElement('button');
     btn.className = `level theme-${lvl.theme}${locked ? ' locked' : ''}${i === nextIdx ? ' next' : ''}`;
+    const stars = best ? best.stars : 0;
     btn.setAttribute(
       'aria-label',
-      `Level ${lvl.id}: ${lvl.name}${locked ? ' (noch gesperrt)' : ''}${gold ? ', Goldflocke gefunden' : ''}`
+      `Level ${lvl.id}: ${lvl.name}${locked ? ', noch gesperrt' : `, ${stars} von 3 Sternen`}` +
+        `${gold ? ', Goldflocke gefunden' : ''}${i === nextIdx ? ', hier weiter' : ''}`
     );
-    const stars = best ? best.stars : 0;
     btn.innerHTML = `
       ${i === nextIdx ? '<span class="next-tag">Hier weiter!</span>' : ''}
       <span class="pic theme-${lvl.theme}"><span class="num">${lvl.id}</span>${
@@ -560,7 +586,7 @@ function showMap() {
     }</span>
       <div class="name">${lvl.name}</div>
       <div class="icons">${lvl.parts.map((p) => `<img src="${partImage(p.id)}" alt="${PART_NAMES[p.id]}">`).join('')}</div>
-      <div class="lstars">${[1, 2, 3].map((n) => `<span class="${n <= stars ? '' : 'off'}">★</span>`).join('')}</div>`;
+      <div class="lstars" aria-hidden="true">${[1, 2, 3].map((n) => `<span class="${n <= stars ? '' : 'off'}">★</span>`).join('')}</div>`;
     btn.addEventListener('click', () => {
       if (locked) {
         sound.sfx('deny');
@@ -667,6 +693,7 @@ function startLevel(i) {
 function showPause() {
   if (game.pause()) {
     updateMusicUI();
+    updateAssistUI();
     show('scr-pause');
   }
 }
@@ -694,6 +721,11 @@ function onLevelComplete(stats) {
   }
   $('#complete-snowman').src = snowmanImage(stats.parts, 1.6);
   $('#complete-stars').innerHTML = [1, 2, 3].map((n) => `<span class="${n <= stats.stars ? 'on' : ''}">★</span>`).join('');
+  // Bildschirmleser und Vorlesen: Sterne als Satz
+  const starsEl = $('#complete-stars');
+  starsEl.setAttribute('role', 'img');
+  starsEl.setAttribute('aria-label', `${stats.stars} von 3 Sternen`);
+  starsEl.dataset.say = `Du hast ${stats.stars} von 3 Sternen.`;
   // Goldflocke: Name, Zähler und (beim Finden) wofür sie gut ist
   const gs = goldSum();
   let goldTxt = `<span>Goldflocke! ${gs} von ${GOLD_TOTAL}</span>`;
@@ -708,6 +740,7 @@ function onLevelComplete(stats) {
     (stats.gold
       ? `<span class="gold-note${newGold ? ' new' : ''}"><img class="gold-got" src="${goldImage(true)}" alt=""><span class="gtxt">${goldTxt}</span></span>`
       : '');
+  $('#complete-flakes').dataset.say = `${stats.flakes} von ${stats.total} Schneeflocken.` + (stats.gold ? ' ' + goldTxt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '');
   // Die Nachricht erklärt die Regel: die Hälfte der Flocken = 2 Sterne, fast alle = 3 Sterne
   const msgs = {
     1: 'Super! Sammle die Hälfte der Flocken für 2 Sterne.',
@@ -814,7 +847,27 @@ document.addEventListener('click', (e) => {
       showTitle();
       break;
     case 'start':
+      if (wantsReading()) Speech.prime?.(); // iOS: Vorlesen im Spiel braucht einmal einen Fingertipp
       startLevel(currentLevel);
+      break;
+    case 'settings':
+      openSettings();
+      break;
+    case 'settings-done':
+      closeSettings();
+      break;
+    case 'assist':
+      toggleSetting('assist');
+      break;
+    case 'reset-ask':
+      askReset(true);
+      break;
+    case 'reset-no':
+      askReset(false);
+      break;
+    case 'reset-yes':
+      // Mit Maus/Finger muss man 2 s gedrückt halten (siehe „Spielstand löschen“ unten); Tastatur: Enter auf dem Knopf
+      if (e.detail === 0) resetProgress();
       break;
     case 'resume':
       resume();
@@ -856,9 +909,25 @@ $('#btn-sound').addEventListener('click', () => {
 let keyGuardUntil = 0;
 
 input.onKey = (code, ev) => {
-  if (code === 'Escape' || code === 'KeyP') {
+  const scr = body.dataset.screen;
+  if (code === 'Escape' && scr === 'settings') {
+    // erst die Lösch-Frage schließen, dann zurück (aus der Pause bleibt das Spiel pausiert)
+    if (performance.now() >= keyGuardUntil) {
+      if (!$('#reset-confirm').hidden) askReset(false);
+      else closeSettings();
+    }
+  } else if (code === 'Escape' || code === 'KeyP') {
     if (game.state === 'play') showPause();
-    else if (game.state === 'paused') resume();
+    else if (game.state === 'paused' && scr !== 'settings') resume();
+    else if (code === 'Escape' && performance.now() >= keyGuardUntil) {
+      // Escape = zurück in den Menüs
+      const back = { map: 'title', story: 'title', intro: 'map', wardrobe: 'map' }[scr];
+      if (back) {
+        sound.sfx('click');
+        if (back === 'title') showTitle();
+        else showMap();
+      }
+    }
   } else if (code === 'KeyM') {
     sound.setMuted(!sound.muted);
     updateMuteUI();
@@ -869,7 +938,8 @@ input.onKey = (code, ev) => {
     const f = document.activeElement;
     // Fokus auf einem Knopf der sichtbaren Seite oder oben rechts (Ton, Weiter): genau den drücken
     const focused = f && f.tagName === 'BUTTON' && (f.closest('.screen.visible') || f.closest('#hud')) ? f : null;
-    const target = focused || document.querySelector('.screen.visible .btn.primary');
+    // nur sichtbare Hauptknöpfe (z. B. nicht „Nein, behalten“ einer geschlossenen Frage); Karte: „Hier weiter!“
+    const target = focused || defaultButton();
     if (target) target.click();
   }
 };
@@ -914,7 +984,8 @@ function checkRotate() {
   }
 }
 
-// Musik läuft nur, wenn wirklich gespielt wird bzw. ein Menü offen ist
+// Musik läuft nur, wenn wirklich gespielt wird bzw. ein Menü offen ist.
+// Einzige Stelle, die die Musik-Pause setzt (Pause – auch mit offenen Einstellungen –, verstecktes Tab, Drehen-Hinweis).
 let audioPaused = false;
 function syncAudioPause() {
   const scr = body.dataset.screen;
@@ -926,9 +997,11 @@ function syncAudioPause() {
   else if (sound.ctx && !p && sound.ctx.state !== 'running') sound.ctx.resume?.().catch?.(() => {});
 }
 
+// Pausenmenü öffnen und Vorlesen beenden (audio.js hat einen eigenen Handler, der das AudioContext schlafen legt)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     showPause();
+    sayReset();
     Speech.stop();
   }
   syncAudioPause();
@@ -1002,10 +1075,12 @@ function onScreenChange() {
   } else {
     body.classList.remove('arming');
   }
+  sayReset();
   Speech.stop();
   game.measureUI?.();
   checkRotate();
   syncAudioPause();
+  focusDefault();
 }
 new MutationObserver(onScreenChange).observe(body, { attributes: true, attributeFilter: ['data-screen'] });
 
@@ -1014,16 +1089,20 @@ new MutationObserver(onScreenChange).observe(body, { attributes: true, attribute
 // ---------------------------------------------------------------------------
 const SPOKEN_HELP = {
   touch: 'Tippe unten links, dann rollst du. Tippe unten rechts, dann springst du.',
+  touchLefty: 'Tippe unten rechts, dann rollst du. Tippe unten links, dann springst du.',
   keys: 'Mit den Pfeiltasten rollst du. Mit Pfeil nach oben oder der Leertaste springst du.',
 };
 
 /** Den sichtbaren Text einer Karte in vorlesbare Sätze verwandeln. */
 function cardText(card) {
   const out = [];
-  for (const el of card.querySelectorAll('h1, h2, p, .part-row, .controls-help')) {
+  for (const el of card.querySelectorAll('h1, h2, p, .part-row, .controls-help, [data-say], .record, .new-scarf, .fstat')) {
     if (!el.getClientRects().length) continue; // versteckt
     if (el.classList.contains('controls-help')) {
-      out.push(body.classList.contains('touch') ? SPOKEN_HELP.touch : SPOKEN_HELP.keys);
+      const lefty = body.classList.contains('lefty');
+      out.push(body.classList.contains('touch') ? SPOKEN_HELP[lefty ? 'touchLefty' : 'touch'] : SPOKEN_HELP.keys);
+    } else if (el.dataset.say) {
+      out.push(el.dataset.say);
     } else if (el.closest('.controls-help')) {
       continue;
     } else if (el.classList.contains('part-row')) {
@@ -1044,6 +1123,7 @@ if (Speech.ok) Speech.init((on) => body.classList.toggle('can-speak', on));
 document.addEventListener('click', (e) => {
   const b = e.target.closest?.('[data-act="speak"]');
   if (!b) return;
+  sayReset();
   if (b.classList.contains('speaking')) {
     Speech.stop();
     return;
@@ -1057,8 +1137,320 @@ document.addEventListener('click', (e) => {
   if (ok) {
     b.classList.add('speaking');
     sound.duck?.(Math.min(20, 1 + text.length * 0.075)); // Musik leiser, solange vorgelesen wird
+    readSigns = true; // wer „Vorlesen“ benutzt, bekommt in dieser Sitzung auch die Schilder im Spiel vorgelesen
   }
 });
+
+// ---------------------------------------------------------------------------
+// Vorlesen im Spiel (Vertrag 2): Schilder, gefundene Teile, Hinweise.
+// Flocke liest vor, wenn „Vorlesen im Spiel“ an ist oder das Kind in dieser Sitzung schon „Vorlesen“ benutzt hat.
+// ---------------------------------------------------------------------------
+let readSigns = false;
+const SAY_PRIO = { sign: 1, banner: 1, hint: 2, part: 2, gold: 2 };
+let sayNow = null; // was gerade gesprochen wird
+let sayQ = []; // was danach drankommt
+let sayTok = 0;
+let lastSaid = { text: '', t: -1e9 };
+
+function wantsReading() {
+  return !!(progress.settings.autoRead || readSigns);
+}
+
+/** Pfeile und Knopf-Zeichen in Wörter verwandeln (sonst liest die Stimme „Springen: drücken“). */
+function speakable(text) {
+  return String(text || '')
+    .replace(/\n+/g, ' ')
+    .replace(/mit\s+←\s*→/g, 'mit den Pfeiltasten')
+    .replace(/←\s*→/g, 'die Pfeiltasten')
+    .replace(/mit\s+↑/g, 'mit Pfeil nach oben')
+    .replace(/mit\s+←/g, 'mit Pfeil nach links')
+    .replace(/mit\s+→/g, 'mit Pfeil nach rechts')
+    .replace(/◀\s*▶/g, 'die Pfeil-Knöpfe')
+    .replace(/◀/g, 'den linken Pfeil')
+    .replace(/▶/g, 'den rechten Pfeil')
+    .replace(/⬆/g, 'den Sprung-Knopf')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sayStart(it) {
+  const tok = ++sayTok;
+  const ok = Speech.say(it.text, () => {
+    if (tok === sayTok) sayDone();
+  });
+  sayNow = ok ? { ...it, started: performance.now() } : null;
+  if (ok) sound.duck?.(Math.min(12, 1 + it.text.length * 0.075)); // Musik leiser, solange Flocke spricht
+}
+
+function sayDone() {
+  sayNow = null;
+  sound.duck?.(0);
+  const now = performance.now();
+  while (sayQ.length) {
+    const it = sayQ.shift();
+    if (now - it.t < 8000) {
+      sayStart(it);
+      return;
+    }
+  }
+}
+
+/** Vorlesen im Spiel abbrechen (Bildschirmwechsel, Karte vorlesen, Tab weg). */
+function sayReset() {
+  sayQ = [];
+  sayTok++;
+  if (sayNow) {
+    sayNow = null;
+    sound.duck?.(0);
+  }
+}
+
+// Bildschirmleser: wichtige Meldungen aus dem Canvas (Banner, Schilder) in eine Live-Region schreiben
+let lastAnnounce = { text: '', t: -1e9 };
+ui.announce = (text) => {
+  const el = $('#sr-live');
+  const t = speakable(text)
+    .replace(/[←→↑↓]/g, '')
+    .trim();
+  const now = performance.now();
+  if (!el || !t || (t === lastAnnounce.text && now - lastAnnounce.t < 3000)) return;
+  lastAnnounce = { text: t, t: now };
+  el.textContent = '';
+  setTimeout(() => {
+    el.textContent = t;
+  }, 50);
+};
+
+/** Vertrag 2: Das Spiel meldet wichtigen Text; kind: 'sign' | 'part' | 'hint' | 'gold' | 'banner'. */
+ui.say = (text, kind = 'hint') => {
+  const t = speakable(text);
+  if (!t) return;
+  if (kind === 'sign') ui.announce(t); // Banner meldet showBanner selbst
+  if (!wantsReading() || sound.muted || !Speech.available) return;
+  const now = performance.now();
+  // doppelt gemeldet (z. B. Banner und Hinweis mit demselben Text)? Nur einmal sprechen
+  if ((t === lastSaid.text && now - lastSaid.t < 4000) || sayQ.some((q) => q.text === t)) return;
+  lastSaid = { text: t, t: now };
+  const it = { text: t, kind, prio: SAY_PRIO[kind] || 1, t: now };
+  // Hängt die Stimme (Ende-Ereignis kam nie), nicht ewig warten
+  const stuck = sayNow && now - sayNow.started > 4000 + sayNow.text.length * 120;
+  if (!sayNow || !Speech.speaking || stuck) {
+    sayStart(it);
+    return;
+  }
+  // Sonst warten: Wichtiges (Teil gefunden) kommt als Nächstes, von Schildern nur das neueste
+  sayQ = sayQ.filter((q) => q.kind !== kind || kind === 'part');
+  if (it.prio > sayNow.prio) sayQ.unshift(it);
+  else sayQ.push(it);
+  if (sayQ.length > 3) sayQ.length = 3;
+};
+
+// ---------------------------------------------------------------------------
+// Tastatur: Fokus zeigt, was Enter drückt (nur wenn zuletzt die Tastatur benutzt wurde)
+// ---------------------------------------------------------------------------
+let lastInputKey = false;
+window.addEventListener('keydown', () => (lastInputKey = true), true);
+window.addEventListener('pointerdown', () => (lastInputKey = false), true);
+
+const shown = (el) => !!el && el.getClientRects().length > 0;
+
+/** Der Knopf, den Enter ohne Fokus drückt: sichtbarer Hauptknopf; auf der Karte „Hier weiter!“ bzw. das letzte offene Level. */
+function defaultButton() {
+  const scr = document.querySelector('.screen.visible');
+  if (!scr) return null;
+  if (scr.id === 'scr-map') {
+    const open = [...scr.querySelectorAll('.level:not(.locked)')];
+    return scr.querySelector('.level.next') || open[open.length - 1] || null;
+  }
+  return [...scr.querySelectorAll('.btn.primary')].find(shown) || null;
+}
+
+function focusDefault() {
+  if (!lastInputKey) return;
+  const scr = document.querySelector('.screen.visible');
+  if (!scr || scr.contains(document.activeElement)) return;
+  const el = scr.id === 'scr-settings' ? [...scr.querySelectorAll('.set')].find(shown) : defaultButton();
+  el?.focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------------------
+// Einstellungen (Vertrag 1): Musik, Ton, Vorlesen im Spiel, Leicht-Modus, Ruhige Bilder, Linkshänder
+// ---------------------------------------------------------------------------
+const calmMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+const osCalm = () => !!(calmMQ && calmMQ.matches);
+// 'auto' folgt der Geräte-Einstellung „Bewegung reduzieren“
+const calmOn = () => (progress.settings.calm === 'auto' ? osCalm() : progress.settings.calm === 'on');
+
+/** Einstellungen auf Spiel und Seite anwenden (beim Start und nach jeder Änderung). */
+function applySettings() {
+  const s = progress.settings;
+  game.assist = !!s.assist;
+  if (game.player) game.player.assist = game.assist;
+  const calm = calmOn();
+  const calmChanged = game.calm !== calm;
+  game.calm = calm;
+  body.classList.toggle('calm', calm);
+  body.classList.toggle('lefty', !!s.lefty);
+  if (calmChanged) game.initSnow?.(); // weniger Schneeflocken bei ruhigen Bildern
+  // Hilfe-Text auf der Geschichte-Karte passt zur Seite der Knöpfe
+  const mv = $('.touch-help .th-move');
+  const jp = $('.touch-help .th-jump');
+  if (mv) mv.textContent = s.lefty ? 'Unten rechts' : 'Unten links';
+  if (jp) jp.textContent = s.lefty ? 'Unten links' : 'Unten rechts';
+  updateAssistUI();
+}
+
+/** Leicht-Modus-Knopf im Pausenmenü. */
+function updateAssistUI() {
+  const b = $('#btn-assist');
+  if (!b) return;
+  const on = !!progress.settings.assist;
+  b.textContent = `Leicht-Modus: ${on ? 'an' : 'aus'}`;
+  b.setAttribute('aria-pressed', String(on));
+  b.classList.toggle('on', on);
+}
+
+/** Schalter auf dem Einstellungs-Bildschirm auf den aktuellen Stand bringen. */
+function renderSettings() {
+  if (body.dataset.screen !== 'settings') return;
+  const vals = {
+    music: sound.musicOn !== false,
+    sound: !sound.muted,
+    autoRead: !!progress.settings.autoRead,
+    assist: !!progress.settings.assist,
+    calm: calmOn(),
+    lefty: !!progress.settings.lefty,
+  };
+  for (const b of document.querySelectorAll('#scr-settings .set[data-set]')) {
+    const on = !!vals[b.dataset.set];
+    b.setAttribute('aria-checked', String(on));
+    const v = b.querySelector('.set-val');
+    if (v) v.textContent = on ? 'An' : 'Aus';
+  }
+  const mu = $('#scr-settings [data-set="music"]');
+  if (mu) mu.hidden = typeof sound.setMusicOn !== 'function';
+}
+
+function toggleSetting(key) {
+  const s = progress.settings;
+  if (key === 'sound') {
+    sound.unlock();
+    sound.setMuted(!sound.muted);
+    updateMuteUI();
+    return;
+  }
+  if (key === 'music') {
+    sound.unlock();
+    sound.setMusicOn?.(sound.musicOn === false);
+    updateMusicUI();
+    return;
+  }
+  if (key === 'calm') {
+    const next = !calmOn();
+    // Gleich wie am Gerät eingestellt? Dann wieder dem Gerät folgen
+    s.calm = next === osCalm() ? 'auto' : next ? 'on' : 'off';
+  } else if (key === 'assist' || key === 'lefty' || key === 'autoRead') {
+    s[key] = !s[key];
+  } else {
+    return;
+  }
+  saveProgress();
+  applySettings();
+  renderSettings();
+  // Kurze Probe (und auf iOS die Freischaltung der Stimme durch diesen Tipp)
+  if (key === 'autoRead' && s.autoRead && !sound.muted) Speech.say('Ich lese dir jetzt die Schilder vor.');
+}
+
+let settingsFrom = 'title';
+function openSettings() {
+  settingsFrom = game.state === 'paused' ? 'pause' : 'title';
+  askReset(false);
+  $('#reset-done').hidden = true;
+  show('scr-settings');
+  renderSettings();
+}
+
+function closeSettings() {
+  askReset(false);
+  if (settingsFrom === 'pause' && game.state === 'paused') {
+    updateMusicUI();
+    updateAssistUI();
+    show('scr-pause');
+  } else {
+    showTitle();
+  }
+}
+
+// Spielstand löschen: erst fragen; „Löschen“ muss man 2 Sekunden gedrückt halten (Kinder tippen es nicht aus Versehen)
+const HOLD_MS = 2000;
+let holdTimer = 0;
+function cancelHold() {
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  $('#btn-reset-yes')?.classList.remove('holding');
+}
+
+function askReset(open) {
+  const box = $('#reset-confirm');
+  if (!box) return;
+  const was = !box.hidden;
+  box.hidden = !open;
+  $('#scr-settings .settings-card')?.classList.toggle('confirming', open);
+  cancelHold();
+  if (open) {
+    $('#reset-done').hidden = true;
+    $('[data-act="reset-no"]')?.focus({ preventScroll: true });
+  } else if (was && lastInputKey) {
+    $('[data-act="reset-ask"]')?.focus({ preventScroll: true });
+  }
+}
+
+function resetProgress() {
+  const keep = progress.settings;
+  store.set(SAVE_KEY, JSON.stringify({ settings: keep }));
+  for (const k of Object.keys(progress)) delete progress[k];
+  Object.assign(progress, loadProgress());
+  progress.settings = keep; // auch wenn der Speicher gesperrt ist
+  game.learned = progress.learned;
+  applyLook();
+  askReset(false);
+  sound.sfx('pop');
+  $('#reset-done').hidden = false;
+  if (lastInputKey) $('[data-act="settings-done"]')?.focus({ preventScroll: true });
+}
+
+const holdBtn = $('#btn-reset-yes');
+if (holdBtn) {
+  holdBtn.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    cancelHold();
+    holdBtn.classList.add('holding');
+    holdTimer = setTimeout(() => {
+      cancelHold();
+      resetProgress();
+    }, HOLD_MS);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) holdBtn.addEventListener(ev, cancelHold);
+  holdBtn.addEventListener('contextmenu', (e) => e.preventDefault()); // langes Drücken öffnet kein Menü
+}
+
+// Schalter antippen
+document.addEventListener('click', (e) => {
+  const st = e.target.closest?.('#scr-settings .set[data-set]');
+  if (!st) return;
+  sound.sfx('click');
+  toggleSetting(st.dataset.set);
+});
+
+if (calmMQ) {
+  const onCalm = () => {
+    applySettings();
+    renderSettings();
+  };
+  if (calmMQ.addEventListener) calmMQ.addEventListener('change', onCalm);
+  else if (calmMQ.addListener) calmMQ.addListener(onCalm);
+}
+applySettings();
 
 // ---------------------------------------------------------------------------
 // Hauptschleife

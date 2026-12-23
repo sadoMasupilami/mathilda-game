@@ -120,9 +120,11 @@
   <link rel="modulepreload" href="js/util.js">
 </head>
 <body data-screen="title">
-  <canvas id="game" aria-label="Spielfeld"></canvas>
+  <canvas id="game" role="img" aria-label="Spielfeld"></canvas>
   <!-- Bleibender Rand-Schatten hinter allen Menü-Karten (blinkt beim Wechsel nicht) -->
   <div id="veil" aria-hidden="true"></div>
+  <!-- Für Bildschirmleser: wichtige Meldungen aus dem Spiel (Banner, Schilder) -->
+  <div id="sr-live" class="sr-only" aria-live="polite"></div>
 
   <!-- Knöpfe oben rechts: Ton immer ganz in der Ecke (wandert nie), Pause links daneben.
        Im Pausenmenü wird der Pause-Knopf an derselben Stelle zum Weiter-Knopf. -->
@@ -131,7 +133,7 @@
       <svg viewBox="0 0 24 24" class="ico-pause"><rect x="6" y="5" width="4" height="14" rx="1.5" /><rect x="14" y="5" width="4" height="14" rx="1.5" /></svg>
       <svg viewBox="0 0 24 24" class="ico-play"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z" /></svg>
     </button>
-    <button class="round" id="btn-sound" aria-label="Ton an/aus">
+    <button class="round" id="btn-sound" aria-label="Ton" aria-pressed="true">
       <svg viewBox="0 0 24 24" class="ico-on"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
       <svg viewBox="0 0 24 24" class="ico-off"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
     </button>
@@ -166,6 +168,7 @@
         <button class="btn" data-act="map">Levels</button>
         <div class="title-links">
           <button class="btn small ghost" data-act="story">Geschichte</button>
+          <button class="btn small set-open" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M19.8 10.1 22.5 10.4 22.5 13.6 19.8 13.9 18.9 16.1 20.5 18.3 18.3 20.5 16.1 18.9 13.9 19.8 13.6 22.5 10.4 22.5 10.1 19.8 7.9 18.9 5.7 20.5 3.5 18.3 5.1 16.1 4.2 13.9 1.5 13.6 1.5 10.4 4.2 10.1 5.1 7.9 3.5 5.7 5.7 3.5 7.9 5.1 10.1 4.2 10.4 1.5 13.6 1.5 13.9 4.2 16.1 5.1 18.3 3.5 20.5 5.7 18.9 7.9zM15.3 12a3.3 3.3 0 1 0-6.6 0 3.3 3.3 0 1 0 6.6 0z" /></svg> Einstellungen</button>
           <button class="btn small ghost" data-act="fullscreen" id="btn-fs">Vollbild</button>
         </div>
       </div>
@@ -191,7 +194,7 @@
       </div>
       <div class="controls-help">
         <div class="kbd-help"><span class="key">←</span><span class="key">→</span> rollen &nbsp; <span class="key">↑</span> / <span class="key wide">Leertaste</span> springen</div>
-        <div class="touch-help">Unten links: <b>◀ ▶</b> rollen &nbsp; Unten rechts: <b>⬆</b> springen</div>
+        <div class="touch-help"><span class="th-move">Unten links</span>: <b>◀ ▶</b> rollen &nbsp; <span class="th-jump">Unten rechts</span>: <b>⬆</b> springen</div>
       </div>
       <button class="btn big primary" data-act="story-ok">Los geht's!</button>
     </div>
@@ -231,6 +234,64 @@
     </div>
   </section>
 
+  <!-- Einstellungen (vom Titel und aus der Pause): große Schalter mit Bild, darunter ein Teil für Eltern -->
+  <section class="screen" id="scr-settings">
+    <div class="card settings-card">
+      <div class="set-main">
+        <h2>Einstellungen</h2>
+        <div class="set-list">
+          <button class="set" data-set="music" role="switch" aria-checked="true">
+            <svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.6L20 3v12" fill="none" stroke-width="2.2" stroke-linejoin="round" /><circle cx="6.5" cy="17.5" r="3" /><circle cx="17.5" cy="15" r="3" /></svg>
+            <span class="set-txt"><span class="set-name">Musik</span></span>
+            <span class="set-val" aria-hidden="true">An</span>
+          </button>
+          <button class="set" data-set="sound" role="switch" aria-checked="true">
+            <svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke-width="2.2" stroke-linecap="round" /></svg>
+            <span class="set-txt"><span class="set-name">Ton</span></span>
+            <span class="set-val" aria-hidden="true">An</span>
+          </button>
+          <button class="set" data-set="autoRead" role="switch" aria-checked="false">
+            <svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7.5L6 21.5v-4H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z" fill="#fff" stroke-width="2" stroke-linejoin="round" /><path d="M7.5 10.5h.01M12 10.5h.01M16.5 10.5h.01" fill="none" stroke-width="3" stroke-linecap="round" /></svg>
+            <span class="set-txt"><span class="set-name">Vorlesen im Spiel</span><small>Flocke liest dir Schilder vor</small></span>
+            <span class="set-val" aria-hidden="true">Aus</span>
+          </button>
+          <button class="set" data-set="assist" role="switch" aria-checked="false">
+            <svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 19a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.6-1A5 5 0 0 1 17.5 19z" fill="#fff" stroke-width="2" stroke-linejoin="round" /><path d="M9 14.5c1.6 1.4 4.4 1.4 6 0" fill="none" stroke-width="1.8" stroke-linecap="round" /></svg>
+            <span class="set-txt"><span class="set-name">Leicht-Modus</span><small>Flocke wird immer gerettet</small></span>
+            <span class="set-val" aria-hidden="true">Aus</span>
+          </button>
+          <button class="set" data-set="calm" role="switch" aria-checked="false">
+            <svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.5 8.5 0 0 1 9.4 4a8.5 8.5 0 1 0 10.6 10.6z" fill="#ffd84a" stroke-width="1.8" stroke-linejoin="round" /></svg>
+            <span class="set-txt"><span class="set-name">Ruhige Bilder</span><small>Weniger Wackeln und Blitzen</small></span>
+            <span class="set-val" aria-hidden="true">Aus</span>
+          </button>
+          <button class="set" data-set="lefty" role="switch" aria-checked="false">
+            <svg class="set-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.2" y="4" width="21.6" height="16" rx="3" fill="#fff" stroke-width="1.6" /><circle cx="6.6" cy="14" r="3.6" fill="#ffc96e" stroke-width="1.4" /><path d="M5.1 14.9 6.6 13.2l1.5 1.7" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /><circle cx="14.6" cy="15" r="2" fill="#dbe8f6" stroke-width="1.3" /><circle cx="19.2" cy="15" r="2" fill="#dbe8f6" stroke-width="1.3" /></svg>
+            <span class="set-txt"><span class="set-name">Linkshänder</span><small>Springen links, rollen rechts</small></span>
+            <span class="set-val" aria-hidden="true">Aus</span>
+          </button>
+        </div>
+        <div class="set-parents">
+          <p class="set-info"><b>Für Eltern:</b> Spielstand und Einstellungen bleiben nur auf diesem Gerät. Keine Daten verlassen dieses Gerät – keine Werbung, kein Konto.</p>
+          <button class="btn small danger-soft" data-act="reset-ask">Spielstand löschen …</button>
+          <p class="set-msg" id="reset-done" role="status" hidden>Der Spielstand ist gelöscht.</p>
+        </div>
+        <div class="row">
+          <button class="btn big primary" data-act="settings-done">Fertig</button>
+        </div>
+      </div>
+      <!-- Sicher löschen: „Nein“ ist der Hauptknopf, „Löschen“ muss man 2 Sekunden gedrückt halten -->
+      <div class="reset-confirm" id="reset-confirm" role="alertdialog" aria-labelledby="reset-title" aria-describedby="reset-text" hidden>
+        <h2 id="reset-title">Spielstand löschen?</h2>
+        <p id="reset-text">Alle Sterne, Goldflocken und Schals sind dann weg. Die Einstellungen bleiben.</p>
+        <div class="row">
+          <button class="btn big primary" data-act="reset-no">Nein, behalten</button>
+          <button class="btn danger hold" data-act="reset-yes" id="btn-reset-yes"><span class="hold-fill" aria-hidden="true"></span><span class="hold-txt">Zum Löschen gedrückt halten</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Level-Start -->
   <section class="screen" id="scr-intro">
     <div class="card intro-card">
@@ -264,13 +325,21 @@
       <button class="btn" data-act="restart">Level neu starten</button>
       <button class="btn" data-act="map">Levels</button>
       <button class="btn" data-act="music" id="btn-music">♪ Musik: an</button>
+      <button class="btn" data-act="assist" id="btn-assist" aria-pressed="false">Leicht-Modus: aus</button>
+      <button class="btn set-open" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M19.8 10.1 22.5 10.4 22.5 13.6 19.8 13.9 18.9 16.1 20.5 18.3 18.3 20.5 16.1 18.9 13.9 19.8 13.6 22.5 10.4 22.5 10.1 19.8 7.9 18.9 5.7 20.5 3.5 18.3 5.1 16.1 4.2 13.9 1.5 13.6 1.5 10.4 4.2 10.1 5.1 7.9 3.5 5.7 5.7 3.5 7.9 5.1 10.1 4.2 10.4 1.5 13.6 1.5 13.9 4.2 16.1 5.1 18.3 3.5 20.5 5.7 18.9 7.9zM15.3 12a3.3 3.3 0 1 0-6.6 0 3.3 3.3 0 1 0 6.6 0z" /></svg> Einstellungen</button>
     </div>
   </section>
 
   <!-- Geschafft -->
   <section class="screen" id="scr-complete">
     <div class="card complete-card">
-      <h2>Geschafft!</h2>
+      <div class="card-head">
+        <h2>Geschafft!</h2>
+        <button class="speak" data-act="speak" aria-label="Vorlesen" title="Vorlesen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7.5L6 21.5v-4H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z" /><path class="dots" d="M7.5 10.5h.01M12 10.5h.01M16.5 10.5h.01" /></svg>
+          <span>Vorlesen</span>
+        </button>
+      </div>
       <div class="complete-body">
         <div class="complete-pic">
           <img id="complete-snowman" class="snowman-img" alt="Flocke">

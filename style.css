@@ -2197,3 +2197,463 @@ body.calm .screen.visible .card {
   }
 }
 /* === /r2-menus === */
+
+
+/* === r2-settings === */
+/* Für Bildschirmleser: unsichtbar, wird aber vorgelesen */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Gut sichtbarer Fokus-Ring für Tastatur (dunkelblau, 10:1 auf Weiß) – für alle Knöpfe */
+button:focus-visible,
+.btn:focus-visible,
+.speak:focus-visible,
+.scarf:focus-visible,
+.level:focus-visible,
+.round:focus-visible,
+.set:focus-visible {
+  outline: 4px solid #17407a;
+  outline-offset: 3px;
+}
+
+/* Graue Texte dunkler (Kontrast ≥ 4,5 : 1) */
+.sub,
+.eyebrow,
+.btn.ghost,
+.part-caption {
+  color: #4f6f94;
+}
+
+#btn-music.off {
+  color: #56708f;
+}
+
+/* Fehlende Sterne als Umriss: nicht nur an der Farbe zu erkennen */
+.stars span:not(.on) {
+  color: transparent;
+  -webkit-text-stroke: 2px #7d93b0;
+  text-shadow: none;
+}
+
+.level .lstars .off {
+  color: transparent;
+  -webkit-text-stroke: 1.5px #7d93b0;
+  text-shadow: none;
+}
+
+/* Titel: Einstellungen und Vollbild nebeneinander */
+.title-extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+.title-text .title-extra .btn {
+  min-width: 0;
+}
+
+.set-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.set-open svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  flex: none;
+}
+
+/* Pause: Leicht-Modus an = grün mit Text (nicht nur Farbe) */
+#btn-assist.on {
+  background: #e3f6e8;
+  box-shadow: 0 4px 0 #9fd3ad;
+}
+
+/* Einstellungen: große Schalter mit Bild */
+.settings-card {
+  max-width: 660px;
+}
+
+.set-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 6px 0 12px;
+}
+
+.set {
+  position: relative;
+  flex: 0 1 calc(33.333% - 7px);
+  min-width: 150px;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 18px;
+  background: #eaf3fd;
+  box-shadow: 0 4px 0 #b9cfe8;
+  font-family: var(--font);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.set[hidden] {
+  display: none;
+}
+
+.set:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #b9cfe8;
+}
+
+.set-ico {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  fill: var(--ink);
+  stroke: var(--ink);
+}
+
+.set-txt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.set-name {
+  font-weight: bold;
+  font-size: 17px;
+  line-height: 1.15;
+}
+
+.set small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.2;
+  color: #4f6f94;
+  margin-top: 2px;
+}
+
+.set-val {
+  min-width: 56px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: bold;
+  font-size: 15px;
+  text-align: center;
+  background: #dfe8f3;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px #b9cfe8;
+}
+
+.set[aria-checked='true'] {
+  background: #e3f6e8;
+  box-shadow: 0 4px 0 #9fd3ad;
+}
+
+.set[aria-checked='true'] .set-val {
+  background: #2a7a43;
+  color: #fff;
+  box-shadow: none;
+}
+
+.set[aria-checked='false'] .set-ico {
+  opacity: 0.5;
+}
+
+/* Nur zeigen, was es auf diesem Gerät gibt */
+body:not(.touch) .set[data-set='lefty'],
+body:not(.can-speak) .set[data-set='autoRead'] {
+  display: none;
+}
+
+body.arming .screen .set {
+  pointer-events: none;
+}
+
+/* Für Eltern */
+.set-parents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  background: #f3f7fc;
+  border-radius: 16px;
+  padding: 8px 14px;
+  text-align: left;
+}
+
+.set-info {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: #3d5f86;
+}
+
+.set-msg {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 15px;
+  font-weight: bold;
+  text-align: center;
+  color: #2a7a43;
+}
+
+.set-msg[hidden],
+.reset-confirm[hidden] {
+  display: none;
+}
+
+.btn.danger-soft {
+  background: #fff;
+  color: #a3302a;
+  box-shadow: inset 0 0 0 2px #e3a9a3, 0 3px 0 #e3a9a3;
+}
+
+/* Lösch-Frage ersetzt den Inhalt der Karte */
+.settings-card.confirming .set-main {
+  display: none;
+}
+
+.btn.danger {
+  background: #b03a2e;
+  color: #fff;
+  box-shadow: 0 5px 0 #7d241b;
+}
+
+.btn.hold {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.hold-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.btn.hold.holding .hold-fill {
+  width: 100%;
+  transition: width 2s linear;
+}
+
+.hold-txt {
+  position: relative;
+}
+
+/* Handy quer: Schalter als Zeilen (Bild links, An/Aus rechts), alles ohne Scrollen */
+@media (max-height: 520px) and (orientation: landscape) {
+  .settings-card {
+    max-width: 760px;
+  }
+  .settings-card h2 {
+    margin: 0 0 4px;
+  }
+  .set-list {
+    gap: 8px;
+    margin: 4px 0 8px;
+  }
+  .set {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 6px 10px;
+    min-height: 50px;
+    text-align: left;
+  }
+  .set-ico {
+    width: 30px;
+    height: 30px;
+  }
+  .set-txt {
+    flex: 1;
+    align-items: flex-start;
+  }
+  .set small {
+    display: none;
+  }
+  .set-name {
+    font-size: 15px;
+  }
+  .set-val {
+    min-width: 44px;
+    padding: 2px 8px;
+    font-size: 13px;
+  }
+  .set-parents {
+    padding: 5px 12px;
+  }
+  .set-info {
+    font-size: 12.5px;
+  }
+  /* Platz für den Ton-Knopf oben rechts */
+  #scr-settings {
+    padding-right: calc(72px + var(--safe-r));
+  }
+  .set {
+    min-width: 0;
+  }
+}
+
+/* Sehr kleine Handys quer (z. B. iPhone SE): noch kompakter, damit „Fertig“ ohne Scrollen sichtbar bleibt */
+@media (max-height: 360px) and (orientation: landscape) {
+  .set-list {
+    gap: 6px;
+    margin: 2px 0 6px;
+  }
+  .set {
+    flex-basis: calc(33.333% - 4px);
+    gap: 5px;
+    padding: 4px 6px;
+    min-height: 44px;
+  }
+  .set-ico {
+    width: 24px;
+    height: 24px;
+  }
+  .set-name {
+    font-size: 13px;
+  }
+  .set-val {
+    min-width: 34px;
+    padding: 2px 5px;
+    font-size: 12px;
+  }
+  .set-parents {
+    flex-wrap: nowrap;
+    padding: 4px 10px;
+  }
+  .set-info {
+    font-size: 11px;
+  }
+  .set-parents .btn {
+    white-space: nowrap;
+  }
+}
+
+/* Handy hochkant: zwei Spalten, ohne Zusatztexte */
+@media (max-width: 560px) and (orientation: portrait) {
+  .settings-card h2 {
+    padding: 0 40px;
+  }
+  .set {
+    flex-basis: calc(50% - 5px);
+    min-width: 0;
+    padding: 8px 6px;
+  }
+  .set small {
+    display: none;
+  }
+  .set-ico {
+    width: 34px;
+    height: 34px;
+  }
+  .set-name {
+    font-size: 16px;
+  }
+  .set-list {
+    margin: 4px 0 8px;
+  }
+  .set-parents {
+    padding: 6px 10px;
+  }
+  .set-info {
+    font-size: 13px;
+  }
+}
+
+/* Vorlese-Knopf auf Geschafft- und Finale-Karte: Überschrift bleibt frei vom Ton-Knopf oben rechts */
+@media (max-width: 560px) {
+  .complete-card .card-head,
+  .final-card .card-head {
+    padding: 0 36px;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .final-card .card-head .speak {
+    padding: 5px 9px;
+  }
+  .final-card .card-head .speak span {
+    display: none;
+  }
+}
+
+/* Linkshänder: Sprung-Knopf und -Zone links, Roll-Knöpfe und -Zone rechts */
+body.lefty #touch {
+  flex-direction: row-reverse;
+}
+
+body.lefty #touch .zone-move {
+  left: auto;
+  right: 0;
+}
+
+body.lefty #touch .zone-jump {
+  right: auto;
+  left: 0;
+}
+
+/* Ruhige Bilder: kein Hüpfen, Wackeln und Pulsieren – Karten und Sterne blenden nur sanft ein
+   (gleiche Verzögerungen, damit die Stern-Töne passen) */
+body.calm .snowman-img,
+body.calm .level.next,
+body.calm .new-dot,
+body.calm #rotate .phone,
+body.calm .speak.speaking,
+body.calm.hint-jump #touch [data-btn='jump'] {
+  animation: none;
+}
+
+body.calm .card,
+body.calm .stars span.on,
+body.calm .gold-got.new,
+body.calm .part-progress img.new,
+body.calm .new-scarf,
+body.calm .record,
+body.calm .scarf.nope {
+  animation-name: fadein;
+  animation-timing-function: ease-out;
+}
+
+/* Sicherheitsnetz für spätere Endlos-Animationen */
+body.calm *,
+body.calm *::before,
+body.calm *::after {
+  animation-iteration-count: 1 !important;
+}
+
+body.calm.hint-jump #touch [data-btn='jump'] {
+  box-shadow: 0 0 0 6px rgba(255, 201, 40, 0.7), 0 0 20px 6px rgba(255, 201, 40, 0.6);
+}
+
+/* „Ruhige Bilder: aus“ gilt auch, wenn das Gerät „Bewegung reduzieren“ meldet */
+body:not(.calm).hint-jump #touch [data-btn='jump'] {
+  animation: flocke-hint-jump 0.9s ease-in-out infinite;
+}
+/* === /r2-settings === */

@@ -84,6 +84,20 @@ export const Speech = {
     return true;
   },
 
+  /** iOS: Vorlesen ohne Fingertipp (z. B. Schilder im Spiel) geht erst, nachdem einmal bei einem Tipp gesprochen wurde. */
+  prime() {
+    if (!this.voice || this.primed) return;
+    this.primed = true;
+    try {
+      const u = new window.SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      u.voice = this.voice;
+      synth.speak(u);
+    } catch (_) {
+      /* egal */
+    }
+  },
+
   stop() {
     if (!this.ok) return;
     const cb = this.utter ? this.onEnd : null;

@@ -27,12 +27,16 @@ export class Input {
   _initTouch(root) {
     // Daumen-Zonen: Die ganze untere linke Fläche rollt (links/rechts je nach x),
     // die untere rechte Fläche springt. Die sichtbaren Knöpfe zeigen nur an, was passiert.
+    // Linkshänder (body.lefty): Das CSS tauscht die Seiten – die Zuordnung folgt den Elementen von selbst.
     const buttons = [...root.querySelectorAll('[data-btn]')];
     const btn = (name) => buttons.find((b) => b.dataset.btn === name);
     const moveDir = (x) => {
       const L = btn('left')?.getBoundingClientRect();
       const R = btn('right')?.getBoundingClientRect();
-      if (!L || !R || !L.width || !R.width) return x < window.innerWidth * 0.12 ? 'left' : 'right';
+      if (!L || !R || !L.width || !R.width) {
+        const lefty = document.body.classList.contains('lefty'); // Roll-Knöpfe dann rechts unten
+        return x < window.innerWidth * (lefty ? 0.76 : 0.12) ? 'left' : 'right';
+      }
       return x < (L.right + R.left) / 2 ? 'left' : 'right';
     };
     const kindOf = (el) => {
@@ -50,6 +54,7 @@ export class Input {
       this.touch.jump = vals.includes('jump');
       for (const b of buttons) b.classList.toggle('active', vals.includes(b.dataset.btn));
     };
+    this._sync = sync; // clear() muss auch die gedrückt aussehenden Knöpfe zurücksetzen
     root.addEventListener(
       'pointerdown',
       (e) => {
@@ -90,6 +95,7 @@ export class Input {
     this.pointers.clear();
     this.touch.left = this.touch.right = this.touch.jump = false;
     this.jumpQueued = false;
+    if (this._sync) this._sync(); // sonst bleibt ein Knopf „gedrückt“, obwohl nichts mehr rollt
   }
 
   get left() {
