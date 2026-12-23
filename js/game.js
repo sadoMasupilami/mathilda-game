@@ -16,6 +16,12 @@ const GROUND_STYLES = {
   rock: { body: ['#4e5588', '#2a2f57'], band: '#e3eafb', bandH: 12, edge: 'rgba(30,40,80,0.7)', top: '#ffffff', dot: 'rgba(255,255,255,0.09)' },
   night: { body: ['#a7b2e0', '#5d6aa6'], band: '#eef1ff', bandH: 16, edge: 'rgba(90,105,170,0.7)', top: '#ffffff', dot: 'rgba(255,255,255,0.3)' },
 };
+// Schneeschichten im Boden: [Licht, Schatten] (Fels in der Höhle bekommt keine)
+const GROUND_STRATA = {
+  snow: ['rgba(255,255,255,0.5)', 'rgba(110,140,190,0.16)'],
+  night: ['rgba(255,255,255,0.35)', 'rgba(50,60,120,0.2)'],
+  ice: ['rgba(255,255,255,0.35)', 'rgba(30,90,150,0.18)'],
+};
 
 // Kleine Teile (Augen, Mund …) werden als Sammel-Objekt größer und in einer Schneeblase gezeigt.
 const SMALL_PARTS = { augen: 1.8, mund: 1.7, knoepfe: 1.45, nase: 1.45, armL: 1.3, armR: 1.3 };
@@ -919,12 +925,18 @@ export class Game {
     f.fw -= dt;
     if (f.fw <= 0) {
       f.fw = f.done ? 1.1 : 0.45;
-      const rx = this.cam.x + this.W * (0.12 + Math.random() * 0.76);
+      // abwechselnd links und rechts neben Flocke (nicht auf ihm), und unter dem „Hurra!“-Banner statt dahinter
+      let side = (f.side = -(f.side || 1));
+      const lo = this.cam.x + 40;
+      const hi = this.cam.x + this.W - 40;
+      if ((side > 0 ? hi - p.x : p.x - lo) < 190) side = -side; // auf dieser Seite ist kein Platz
+      const rx = clamp(p.x + side * (150 + Math.random() * this.W * 0.3), lo, hi);
       const gy = this.world.ground.heightAt(rx);
+      const top = this.banner ? Math.max(this.bannerBottom() + 40, this.H * 0.12) : this.H * 0.08;
       f.rockets.push({
         x: rx,
         y: Math.min(gy ?? Infinity, this.cam.y + this.H + 10),
-        ty: this.cam.y + this.H * (0.08 + Math.random() * 0.3),
+        ty: this.cam.y + top + Math.random() * this.H * (this.banner ? 0.2 : 0.3),
         vy: -720 - Math.random() * 160,
       });
     }
@@ -2360,10 +2372,12 @@ export class Game {
       if (pt.got || pt.x < x0 - 80 || pt.x > x1 + 80) continue;
       this.drawPartPickup(ctx, pt, t);
     }
+    // In dunklen Welten bekommen Krähen einen hellen Rand, sonst sind sie kaum zu sehen
+    const crowRim = w.def.theme === 'cave' || w.def.theme === 'summit' ? 'rgba(200,215,255,0.85)' : null;
     for (const c of w.crows) {
       if (c.state === 'gone' || c.x < x0 - 60 || c.x > x1 + 60) continue;
       const hop = c.state === 'walk' ? Math.abs(Math.sin(c.t * 7)) * 4 : 0;
-      A.crow(ctx, c.x, c.y + 2 - hop, c.dir, c.t, c.state === 'fly');
+      A.crow(ctx, c.x, c.y + 2 - hop, c.dir, c.t, c.state === 'fly', crowRim);
     }
     if (w.icicles.length) this.drawIcicles(ctx, x0, x1, t);
 
@@ -2752,15 +2766,8 @@ export class Game {
       const a = Math.max(s.x0, x0 - 12);
       const b = Math.min(s.x1, x1 + 12);
       const pts = [];
-      let minY = Infinity;
-      for (let x = a; x < b; x += 8) {
-        const y = s.eval(x).y;
-        pts.push(x, y);
-        minY = Math.min(minY, y);
-      }
-      const yb = s.eval(b).y;
-      pts.push(b, yb);
-      minY = Math.min(minY, yb);
+      for (let x = a; x < b; x += 8) pts.push(x, s.eval(x).y);
+      pts.push(b, s.eval(b).y);
       const n = pts.length;
 
       ctx.beginPath();
@@ -2768,10 +2775,8 @@ export class Game {
       for (let i = 0; i < n; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
       ctx.lineTo(b, bottom);
       ctx.closePath();
-      const g = ctx.createLinearGradient(0, minY, 0, minY + 240);
-      g.addColorStop(0, style.body[0]);
-      g.addColorStop(1, style.body[1]);
-      ctx.fillStyle = g;
+      // Verlauf am höchsten Punkt des ganzen Bodenstücks verankert: die Farbe wandert beim Scrollen nicht mit
+      ctx.fillStyle = this.groundGrad(ctx, s, style);
       ctx.fill();
 
       // Punkte im Boden
@@ -2781,6 +2786,10 @@ export class Game {
         A.circle(ctx, x + hash(x) * 20, y + style.bandH + 16 + hash(x + 7) * 70, 2 + hash(x + 3) * 3);
         ctx.fill();
       }
+
+      // Weiche Schneeschichten im Boden (Tiefe statt einer flachen Fläche; nicht auf langsamen Geräten)
+      const strata = this.quality > 0 && GROUND_STRATA[s.type === 'snow' ? themeGround : s.type];
+      if (strata) this.drawStrata(ctx, strata, a, b, (x) => s.eval(x).y);
 
       // Schneedecke
       ctx.beginPath();
@@ -2851,6 +2860,92 @@ export class Game {
           ctx.lineTo(x + 28, y + 6);
         }
         ctx.stroke();
+      }
+    }
+    this.drawShores(ctx, x0, x1, bottom);
+  }
+
+  /** Zwei weiche Schichtlinien (Schatten, dann Licht) unter der Oberfläche surfaceY(x), von x a bis b. */
+  drawStrata(ctx, strata, a, b, surfaceY) {
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (const [d, amp] of [
+      [46, 5],
+      [108, 8],
+    ]) {
+      for (const [col, off] of [
+        [strata[1], 3],
+        [strata[0], 0],
+      ]) {
+        ctx.strokeStyle = col;
+        ctx.beginPath();
+        for (let x = a; ; x = Math.min(x + 10, b)) {
+          const y = surfaceY(x) + d + off + Math.sin(x * 0.012 + d) * amp;
+          if (x === a) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+          if (x >= b) break;
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  /** Körper-Verlauf eines Bodenstücks, fest am höchsten Punkt des Stücks verankert (nicht am sichtbaren Teil). */
+  groundGrad(ctx, s, style) {
+    const g = ctx.createLinearGradient(0, s.topY, 0, s.topY + 240);
+    g.addColorStop(0, style.body[0]);
+    g.addColorStop(1, style.body[1]);
+    return g;
+  }
+
+  /** Wo Schnee an Eis stößt: schräges Schneeufer unter dem Eis und eine kleine Schneewehe statt einer senkrechten Naht. */
+  drawShores(ctx, x0, x1, bottom) {
+    const segs = this.world.ground.segs;
+    const themeGround = this.bg.th.ground;
+    for (const s of segs) {
+      if (s.type !== 'snow') continue;
+      for (const o of segs) {
+        if (o.type !== 'ice') continue;
+        let jx;
+        let dir;
+        if (Math.abs(o.x0 - s.x1) < 1) {
+          jx = s.x1;
+          dir = 1;
+        } else if (Math.abs(o.x1 - s.x0) < 1) {
+          jx = s.x0;
+          dir = -1;
+        } else continue;
+        if (jx < x0 - 140 || jx > x1 + 140) continue;
+        const style = GROUND_STYLES[themeGround] || GROUND_STYLES.snow;
+        const y = s.eval(jx).y;
+        const bank = () => {
+          ctx.moveTo(jx - dir * 2, y + 8);
+          ctx.bezierCurveTo(jx + dir * 30, y + 14, jx + dir * 50, y + 60, jx + dir * 120, bottom);
+        };
+        ctx.beginPath();
+        bank();
+        ctx.lineTo(jx - dir * 2, bottom);
+        ctx.closePath();
+        ctx.fillStyle = this.groundGrad(ctx, s, style);
+        ctx.fill();
+        // die Schneeschichten laufen im Ufer weiter (nicht mitten im Schnee abgeschnitten)
+        const strata = this.quality > 0 && GROUND_STRATA[themeGround];
+        if (strata) {
+          ctx.save();
+          ctx.clip();
+          this.drawStrata(ctx, strata, Math.min(jx - dir * 20, jx + dir * 140), Math.max(jx - dir * 20, jx + dir * 140), () => y);
+          ctx.restore();
+        }
+        ctx.beginPath();
+        bank();
+        ctx.strokeStyle = 'rgba(70,140,200,0.35)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // kleine Schneewehe genau auf der Kante
+        ctx.fillStyle = style.band;
+        ctx.beginPath();
+        ctx.ellipse(jx + dir * 6, y + 2, 34, 9, 0, Math.PI, 0);
+        ctx.fill();
       }
     }
   }

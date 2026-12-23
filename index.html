@@ -12,7 +12,112 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    /* Hoppla-Fenster: steht hier (nicht in style.css), damit es auch ohne style.css funktioniert */
+    #oops { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+      padding: 16px; background: rgba(40, 70, 120, 0.6); font: 18px/1.4 ui-rounded, "Trebuchet MS", sans-serif; }
+    #oops[hidden] { display: none; }
+    #oops .oops-card { background: #f4f8ff; color: #244a78; border-radius: 24px; padding: 22px 30px; max-width: 420px;
+      text-align: center; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3); }
+    #oops h2 { margin: 0 0 8px; font-size: 32px; color: #3a6fb8; }
+    #oops p { margin: 6px 0; }
+    #oops button { margin-top: 12px; font: bold 22px ui-rounded, "Trebuchet MS", sans-serif; color: #fff; background: #ff9a2e;
+      border: 0; border-radius: 999px; padding: 14px 36px; box-shadow: 0 4px 0 #d9731a; cursor: pointer; }
+    #oops button:focus-visible { outline: 3px solid #3a6fb8; outline-offset: 3px; }
+    #oops button[hidden] { display: none; }
+  </style>
+  <script>
+    // Start-Wächter (normales Skript, kein Modul, steht vor style.css): läuft auch, wenn die Spiel-Module
+    // oder style.css nicht laden.
+    // Startet das Spiel nicht (fehlende Datei, Fehler im Code, Browser zu alt) oder hängt es fest,
+    // sieht das Kind „Hoppla! Neu laden“ statt einer toten Seite. main.js setzt body.ready, sobald alles läuft.
+    (function () {
+      var MSG = {
+        error: 'Da ist etwas schiefgegangen.',
+        slow: 'Das Laden dauert gerade sehr lange. Ist das Internet an?',
+        old: 'Dieser Browser ist leider zu alt für das Spiel. Bitte aktualisiere ihn oder nimm ein anderes Gerät.'
+      };
+      var reason = '';
+      var ready = function () { return !!document.body && document.body.classList.contains('ready'); };
+      function show() {
+        if (!reason) return;
+        var box = document.getElementById('oops');
+        if (!box) return document.addEventListener('DOMContentLoaded', show);
+        var btn = document.getElementById('oops-reload');
+        box.dataset.reason = reason;
+        document.getElementById('oops-msg').textContent = MSG[reason];
+        btn.hidden = reason === 'old';
+        document.getElementById('oops-save').hidden = reason === 'old';
+        btn.onclick = function () { location.reload(); };
+        box.hidden = false;
+        var boot = document.getElementById('boot');
+        if (boot) boot.hidden = true; // kein „lädt …“ unter dem Hoppla
+        if (!btn.hidden) btn.focus();
+      }
+      // reason: 'error' | 'slow' | 'old'. Ein echter Fehler ersetzt die „dauert lange“-Meldung.
+      window.__oops = function (r) {
+        r = MSG[r] ? r : 'error';
+        if (reason && !(reason === 'slow' && r !== 'slow')) return;
+        reason = r;
+        show();
+      };
+      // Lädt das Spiel doch noch fertig, verschwindet die Meldung „dauert lange“ (bzw. „zu alt“, falls die
+      // Prüfung unten sich geirrt hat) wieder (ruft main.js auf)
+      window.__oopsReady = function () {
+        if (reason !== 'slow' && reason !== 'old') return;
+        reason = '';
+        var box = document.getElementById('oops');
+        if (box) box.hidden = true;
+      };
+      // Solange das Fenster offen ist, gehören alle Tasten ihm (Enter/Leertaste = Neu laden)
+      window.addEventListener('keydown', function (e) {
+        if (!reason) return;
+        e.stopImmediatePropagation();
+        if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && reason !== 'old') {
+          e.preventDefault();
+          location.reload();
+        }
+      }, true);
+      // Zu alter Browser: keine Module oder kein ?. / ?? (z. B. iPad mit iOS 12)
+      var old = !('noModule' in document.createElement('script'));
+      try {
+        new Function('var a = {}; return a?.b ?? 1');
+      } catch (e) {
+        old = old || e instanceof SyntaxError; // (ein EvalError hieße nur: eval verboten, nicht zu alt)
+      }
+      if (old) {
+        window.__oops('old');
+        return;
+      }
+      // Vor dem Start: fehlendes Skript/Stylesheet oder Fehler in unserem Code -> Hoppla.
+      // (capture = true: ein fehlgeschlagenes <script> meldet sich nur am Element selbst;
+      // Fehler fremder Skripte, z. B. von Browser-Erweiterungen, zählen nicht)
+      window.addEventListener('error', function (e) {
+        if (ready()) return;
+        var t = e.target;
+        var ours = e instanceof ErrorEvent && String(e.filename || '').indexOf(location.origin + '/') === 0;
+        if (ours || (t && (t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && t.rel === 'stylesheet')))) {
+          window.__oops('error');
+        }
+      }, true);
+      // Hängt das Laden sehr lange, nicht ewig eine tote Seite zeigen
+      setTimeout(function () { if (!ready()) window.__oops('slow'); }, 25000);
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
+  <!-- Alle Module gleich parallel laden (statt nacheinander: main → game → world …).
+       Neue Datei in js/? Hier und in sw.js (FILES) eintragen – der Test tests/specs/01-static.js prüft das. -->
+  <link rel="modulepreload" href="js/main.js">
+  <link rel="modulepreload" href="js/game.js">
+  <link rel="modulepreload" href="js/input.js">
+  <link rel="modulepreload" href="js/audio.js">
+  <link rel="modulepreload" href="js/levels.js">
+  <link rel="modulepreload" href="js/art.js">
+  <link rel="modulepreload" href="js/bg.js">
+  <link rel="modulepreload" href="js/speech.js">
+  <link rel="modulepreload" href="js/world.js">
+  <link rel="modulepreload" href="js/player.js">
+  <link rel="modulepreload" href="js/util.js">
 </head>
 <body data-screen="title">
   <canvas id="game" aria-label="Spielfeld"></canvas>
@@ -206,6 +311,17 @@
 
   <!-- Unsichtbare Sonde: misst die Safe-Area (Notch) für das Canvas-HUD -->
   <div id="safe" aria-hidden="true"></div>
+
+  <!-- Ladehinweis (verschwindet, sobald das Spiel bereit ist) und Hoppla-Fenster (nur bei Problemen) -->
+  <p id="boot" role="status">Einen Moment, das Spiel lädt …</p>
+  <div id="oops" hidden role="alertdialog" aria-labelledby="oops-title" aria-describedby="oops-msg">
+    <div class="oops-card">
+      <h2 id="oops-title">Hoppla!</h2>
+      <p id="oops-msg">Da ist etwas schiefgegangen.</p>
+      <p id="oops-save">Dein Fortschritt bleibt gespeichert.</p>
+      <button type="button" id="oops-reload">Neu laden</button>
+    </div>
+  </div>
 
   <noscript><p class="noscript">Bitte JavaScript einschalten, um das Spiel zu spielen.</p></noscript>
   <script type="module" src="js/main.js"></script>

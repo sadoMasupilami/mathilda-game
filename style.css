@@ -1608,3 +1608,64 @@ body.touch .btn.big {
   }
 }
 /* === /menus === */
+
+/* === r2-tech === */
+/* Laden: bis main.js body.ready setzt, sind die Knöpfe noch blass und ohne Funktion (statt tot zu wirken),
+   unten steht „Einen Moment, das Spiel lädt …“ und statt eines kaputten Bild-Symbols bleibt der Platz leer. */
+.snowman-img {
+  aspect-ratio: auto 220 / 290; /* Platz freihalten, bis das Bild da ist (alle Menü-Bilder sind 220×290) */
+}
+.snowman-img:not([src]) {
+  visibility: hidden;
+}
+body:not(.ready) .screen .btn,
+body:not(.ready) #hud {
+  opacity: 0.55;
+  pointer-events: none;
+}
+#boot {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + var(--safe-b));
+  z-index: 20;
+  margin: 0;
+  padding: 8px 18px 8px 42px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(30, 60, 110, 0.25);
+  color: #3a6fb8;
+  font-size: 16px;
+  font-weight: bold;
+  pointer-events: none;
+}
+/* kleine, langsam drehende Schneeflocke vor dem Text */
+#boot::before {
+  content: '❄';
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  margin-top: -0.6em;
+  line-height: 1.2em;
+  font-size: 18px;
+  color: #6aa7e6;
+  animation: boot-spin 2.4s linear infinite;
+}
+@keyframes boot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+body.ready #boot {
+  display: none;
+}
+body.calm #boot::before {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #boot::before {
+    animation: none;
+  }
+}
+/* === /r2-tech === */

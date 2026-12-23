@@ -1122,10 +1122,30 @@ export function campfire(ctx, x, y, t, out = 0) {
   ctx.restore();
 }
 
-export function crow(ctx, x, y, dir, t, flying = false) {
+export function crow(ctx, x, y, dir, t, flying = false, rim = null) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(dir, 1);
+  if (rim) {
+    // heller Rand in dunklen Welten (Höhle, Gipfel): vor den Flächen gemalt, nur die äußere Hälfte bleibt sichtbar
+    ctx.save();
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-10, -18);
+    ctx.lineTo(-25, -24);
+    ctx.lineTo(-23, -14);
+    ctx.closePath();
+    ctx.stroke(); // Schwanz
+    ctx.beginPath();
+    ctx.ellipse(0, -18, 15, 11, -0.18, 0, TAU);
+    ctx.stroke(); // Körper
+    ctx.beginPath();
+    ctx.arc(11, -29, 8.5, 0, TAU);
+    ctx.stroke(); // Kopf
+    ctx.restore();
+  }
   if (!flying) {
     ctx.strokeStyle = '#d9902c';
     ctx.lineWidth = 2;

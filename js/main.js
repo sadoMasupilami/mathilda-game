@@ -758,6 +758,8 @@ document.addEventListener('click', (e) => {
 // ---------------------------------------------------------------------------
 let last = performance.now();
 let loopErrors = 0;
+let badFrames = 0; // so viele Bilder hintereinander mit Fehler
+const loopErrorLog = (window.__flockeErrors = []); // letzte Fehler (für Tests und zur Fehlersuche)
 function frame(now) {
   // Zuerst den nächsten Frame anmelden: ein Fehler darf das Spiel nicht einfrieren
   requestAnimationFrame(frame);
@@ -770,13 +772,21 @@ function frame(now) {
     watchSpeed(raw);
     game.update(raw);
     game.render();
+    badFrames = 0;
   } catch (err) {
     if (loopErrors++ < 3) console.error(err);
+    loopErrorLog.push(String((err && err.message) || err));
+    if (loopErrorLog.length > 5) loopErrorLog.shift();
+    // Ein einzelner Fehler darf passieren; hängt das Spiel aber fest (ca. 0,5 s lang jedes Bild), „Hoppla! Neu laden“
+    if (++badFrames === 30) window.__oops?.('error');
   }
 }
 
 showTitle();
 requestAnimationFrame(frame);
+// Spiel bereit: Knöpfe an, Ladehinweis weg (eine „dauert lange“-Meldung auch); ab jetzt Hoppla nur noch bei Absturz
+body.classList.add('ready');
+window.__oopsReady?.();
 
 // ---------------------------------------------------------------------------
 // Offline spielen: Service Worker (Netzwerk zuerst, Cache nur als Notfall)

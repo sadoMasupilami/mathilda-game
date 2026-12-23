@@ -64,6 +64,9 @@ export const THEMES = {
       { kind: 'mountains', f: 0.16, base: 490, h: [110, 200], gap: [180, 320], color: '#3b4a86', cap: '#dfe6fb' },
       // Dorf mit leuchtenden Fenstern am Horizont (muss vor den Bergen liegen, sonst ist es verdeckt)
       { kind: 'village', f: 0.12, base: 320 },
+      // zwei Waldrücken im Tal: füllen die Fläche unter dem Dorf, wenn die Kamera hoch oben ist (Hut, Wolken)
+      { kind: 'hills', f: 0.2, base: 392, amp: 12, color: '#2f3a78', trees: { gap: [26, 80], h: [20, 34], color: '#1f2958', snow: true } },
+      { kind: 'hills', f: 0.27, base: 428, amp: 18, color: '#414d90', trees: { gap: [45, 130], h: [30, 50], color: '#26316a', snow: true } },
       { kind: 'hills', f: 0.35, base: 470, amp: 26, color: '#56619e', trees: { gap: [60, 180], h: [40, 70], color: '#28345e', snow: true } },
     ],
     particles: 'snow-light',
@@ -431,7 +434,11 @@ export function drawBackground(ctx, bg, cam, W, H, t) {
             ctx.fillRect(sx + h.w / 2 - 3, y - h.h / 2 - 3, 6, 6);
           }
         }
-        ctx.fillStyle = '#26306a';
+        // Talgrund unter dem Dorf: sanfter Verlauf statt einer flachen Fläche
+        const vg = ctx.createLinearGradient(0, y, 0, y + 140);
+        vg.addColorStop(0, '#26306a');
+        vg.addColorStop(1, '#34407e');
+        ctx.fillStyle = vg;
         ctx.fillRect(0, y, W, H - y + 5);
         break;
       }

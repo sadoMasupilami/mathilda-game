@@ -23,6 +23,24 @@ export function rng(seed) {
 
 export const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
 
+/** Speicher, der nie abstürzt (gesperrte Cookies, privater Modus, Schul-Browser, voller Speicher). */
+export const store = {
+  get(k) {
+    try {
+      return window.localStorage.getItem(k);
+    } catch (_) {
+      return null;
+    }
+  },
+  set(k, v) {
+    try {
+      window.localStorage.setItem(k, v);
+    } catch (_) {
+      /* nicht schlimm – dann merken wir uns eben nichts */
+    }
+  },
+};
+
 /** Glatter Verlauf durch Stützpunkte (monotone kubische Hermite-Interpolation). */
 export class Curve {
   constructor(pts, type = 'snow') {
@@ -31,6 +49,8 @@ export class Curve {
     this.type = type;
     this.x0 = this.xs[0];
     this.x1 = this.xs[this.xs.length - 1];
+    // höchster Punkt (kleinstes y): die monotone Kurve schwingt nicht über die Stützpunkte hinaus
+    this.topY = Math.min(...this.ys);
     const n = pts.length;
     const d = [];
     for (let k = 0; k < n - 1; k++) {

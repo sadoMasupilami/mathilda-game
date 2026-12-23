@@ -1,4 +1,5 @@
 // Alle Töne werden live erzeugt (Web Audio) – keine Sounddateien nötig.
+import { store } from './util.js';
 
 const NAMES = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
 function midi(name) {
@@ -9,21 +10,9 @@ const freq = (n) => 440 * Math.pow(2, (n - 69) / 12);
 const f = (name) => freq(midi(name));
 const clampI = (v, a, b) => Math.max(a, Math.min(b, v | 0));
 
-// Speicher kann blockiert sein (Cookies aus, Schul-Browser) – dann merken wir uns eben nichts.
-function load(key) {
-  try {
-    return window.localStorage.getItem(key);
-  } catch (_) {
-    return null;
-  }
-}
-function save(key, val) {
-  try {
-    window.localStorage.setItem(key, val);
-  } catch (_) {
-    // nicht schlimm
-  }
-}
+// Speicher kann blockiert sein (Cookies aus, Schul-Browser): store aus util.js stürzt nie ab.
+const load = store.get;
+const save = store.set;
 
 const MASTER = 3.0; // Gesamtlautstärke – der Limiter dahinter verhindert Übersteuern
 const LIMIT_OUT = 0.8; // etwas Luft nach dem Limiter, damit nichts an 0 dB stößt

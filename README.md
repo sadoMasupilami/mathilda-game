@@ -70,3 +70,24 @@ js/input.js           Tastatur und Touch (Daumen-Zonen)
 js/speech.js          Vorlesen für Leseanfänger
 js/util.js            Kleine Hilfsfunktionen
 ```
+
+## Tests (für Entwickler)
+
+Im Ordner `tests/` liegen automatische Tests (Node.js 18 oder neuer und Playwright mit Chromium).
+Sie laufen bei jedem Push auf `main` und bei Pull-Requests auch auf GitHub (`.github/workflows/tests.yml`).
+
+```
+cd tests
+npm install
+npx playwright install chromium
+npm test
+```
+
+- `npm test -- smoke` startet nur die Specs, deren Dateiname „smoke“ enthält.
+- Geprüft wird unter anderem: alle Dateien stehen in `sw.js` und als `modulepreload` in `index.html`,
+  Importe passen zu den Exporten, alle Level sind schaffbar, alle Teile und Goldflocken erreichbar,
+  der Ablauf mit Enter bis zum Finale, Offline-Start und Updates, das „Hoppla!“-Fenster bei Fehlern
+  und der Ladezustand.
+- Die Tests steuern das Spiel über `window.__flocke` (das Spiel-Objekt) und `window.__flockeErrors`.
+- Wird ein Level umgebaut, stehen die Wege zu Teilen und Goldflocken in `tests/specs/03-levels.js`
+  (relativ zur Position des Ziels).

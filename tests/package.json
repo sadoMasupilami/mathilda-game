@@ -1,0 +1,11 @@
+{
+  "name": "flocke-tests",
+  "private": true,
+  "description": "Automatische Tests für Flocke rollt los! (nicht Teil des Spiels)",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

@@ -1,0 +1,25 @@
+# Startet die Spiel-Tests (tests/) bei jedem Push auf main, bei Pull-Requests und von Hand.
+# Nicht bei Pushes auf gh-pages: dorthin wird nur dieselbe Version zum Veröffentlichen kopiert.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
