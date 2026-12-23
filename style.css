@@ -1669,3 +1669,531 @@ body.calm #boot::before {
   }
 }
 /* === /r2-tech === */
+
+/* === r2-menus === */
+/* Bleibender Rand-Schatten hinter allen Menü-Karten: blendet nur weich ein und aus (kein Blinken) */
+#veil {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(ellipse at center, rgba(20, 40, 80, 0.15), rgba(20, 40, 80, 0.45));
+}
+
+body:not([data-screen='game']):not([data-screen='finale']) #veil {
+  opacity: 1;
+}
+
+body[data-screen='title'] #veil {
+  opacity: 0.65;
+}
+
+.screen,
+#scr-title {
+  background: none;
+}
+
+.screen.visible {
+  animation: none;
+}
+
+/* Wechsel: die alte Karte schrumpft kurz weg, die neue springt auf */
+.screen.leaving {
+  display: flex;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.screen.leaving .card {
+  animation: r2-cardout 0.18s ease-in forwards;
+}
+
+.screen.visible .card {
+  animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) 0.06s both;
+}
+
+@keyframes r2-cardout {
+  to {
+    transform: scale(0.92) translateY(8px);
+    opacity: 0;
+  }
+}
+
+/* Titel: Milchglas-Karte, lebendiger Flocke, Schnee-Logo */
+.title-card {
+  max-width: 760px;
+  background: rgba(255, 255, 255, 0.7);
+  -webkit-backdrop-filter: blur(6px) saturate(1.15);
+  backdrop-filter: blur(6px) saturate(1.15);
+}
+
+body.lowq .title-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.title-flocke {
+  width: 207px;
+  height: auto;
+  flex: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.title-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.title-text .title-links .btn {
+  min-width: 0;
+}
+
+#scr-title h1 {
+  text-shadow: none;
+  filter: drop-shadow(0 3px 0 #fff) drop-shadow(0 5px 6px rgba(20, 50, 100, 0.3));
+}
+
+#scr-title h1 .w {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+#scr-title h1 .ch {
+  display: inline-block;
+  color: transparent;
+  background: linear-gradient(180deg, #fff 0 24%, #d6ebff 24% 29%, #5aa2e6 29%, #2f66b0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 1.5px #23558f;
+  paint-order: stroke fill;
+  animation: r2-ldrop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) calc(var(--i) * 45ms) both,
+    r2-lwave 2.6s ease-in-out calc(600ms + var(--i) * 90ms) infinite;
+}
+
+body.lowq #scr-title h1 .ch {
+  animation: r2-ldrop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) calc(var(--i) * 45ms) both;
+}
+
+@keyframes r2-ldrop {
+  from {
+    transform: translateY(-60px) rotate(-12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes r2-lwave {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* Geschichte: bewegtes Sturm-Bild neben kurzen Sätzen */
+.story-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: left;
+}
+
+#story-art {
+  display: block;
+  width: 255px;
+  height: 170px;
+  flex: none;
+}
+
+.story-text p {
+  margin: 6px 0;
+}
+
+/* Levelkarte: echte kleine Landschaften, gut lesbare Namen auf Weiß */
+#level-list .level {
+  background: #fff;
+  color: var(--ink);
+  padding: 0 0 8px;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 0;
+  box-shadow: 0 5px 0 #b9cfe8, inset 0 0 0 2px #e3edf8;
+}
+
+#level-list .level.next {
+  box-shadow: 0 0 0 4px #ffc928, 0 5px 0 4px #d9960b;
+}
+
+.level .pic {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 20px 20px 0 0;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.9);
+}
+
+.level .num {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 34px;
+  height: 34px;
+  line-height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--blue);
+  font-size: 20px;
+  text-shadow: none;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.level .lgold {
+  left: auto;
+  right: 6px;
+  top: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.level .name {
+  display: block;
+  color: var(--ink);
+  text-shadow: none;
+  font-size: 15px;
+  line-height: 1.15;
+  padding: 0 6px;
+  margin-top: 2px;
+}
+
+.level .icons {
+  background: #eef5fd;
+  margin: 2px 0;
+}
+
+.level .lstars .off {
+  color: #d3deeb;
+  text-shadow: none;
+}
+
+#level-list .level.locked {
+  filter: none;
+}
+
+.level.locked .pic {
+  filter: grayscale(0.8) brightness(0.7);
+}
+
+.level.locked .icons,
+.level.locked .lstars {
+  opacity: 0.55;
+}
+
+.level.locked .name {
+  opacity: 0.8;
+}
+
+.level.locked::after {
+  background-color: rgba(30, 40, 70, 0.18);
+}
+
+/* Level-Start: dasselbe Bild wie auf der Karte als Kopf, dazu Flocke mit Sprechblase */
+.intro-pic {
+  height: 110px;
+  margin: -22px -28px 10px;
+  border-radius: 28px 28px 0 0;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.9);
+}
+
+.intro-say {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 4px 0 6px;
+}
+
+.intro-say img {
+  width: 96px;
+  height: 111px;
+  flex: none;
+}
+
+.intro-say .bubble {
+  position: relative;
+  margin: 0;
+  max-width: 380px;
+  background: #fff;
+  border: 2.5px solid #7aa3d6;
+  border-radius: 16px;
+  padding: 8px 14px;
+  font-weight: bold;
+  color: #244a78;
+  text-align: left;
+}
+
+.intro-say .bubble::before,
+.intro-say .bubble::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  border-style: solid;
+  border-color: transparent;
+}
+
+.intro-say .bubble::before {
+  left: -13px;
+  margin-top: -9px;
+  border-width: 9px 13px 9px 0;
+  border-right-color: #7aa3d6;
+}
+
+.intro-say .bubble::after {
+  left: -9px;
+  margin-top: -7px;
+  border-width: 7px 10px 7px 0;
+  border-right-color: #fff;
+}
+
+/* Geschafft: Teile-Reihe als echte Fächer, Goldflocke mit Namen */
+.part-progress {
+  gap: 4px;
+  max-width: 420px;
+}
+
+.part-progress img {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #eef5fd;
+  outline: 2px dashed #a9bfdc;
+  outline-offset: -2px;
+  opacity: 0.5;
+  filter: grayscale(1);
+}
+
+.part-progress img.got {
+  opacity: 1;
+  filter: none;
+  outline: none;
+  background: #fff6d6;
+  box-shadow: inset 0 0 0 2px #f0c64a;
+}
+
+.gold-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.2;
+  color: #8a5a00;
+}
+
+.gold-note .gtxt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 5px;
+}
+
+.gold-note .gtxt span {
+  white-space: nowrap;
+}
+
+.gold-note .gold-got {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  flex: none;
+}
+
+.gold-note.new {
+  animation: stickerpop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) 1.6s both;
+}
+
+/* Finale und Kleiderschrank */
+.final-card .row .btn + .btn {
+  margin-left: 10px;
+}
+
+.final-text p {
+  margin: 4px 0;
+}
+
+.ward-tip {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: bold;
+  color: #4d6f96;
+}
+
+/* Kleine Bildschirme */
+@media (max-height: 520px) {
+  .title-card {
+    max-width: 720px;
+  }
+  .title-flocke {
+    width: 142px;
+  }
+  #story-art {
+    width: 165px;
+    height: 110px;
+  }
+  .level .pic {
+    aspect-ratio: auto;
+    height: 54px;
+  }
+  .level .num {
+    width: 28px;
+    height: 28px;
+    line-height: 28px;
+    font-size: 17px;
+  }
+  #level-list .level {
+    gap: 2px;
+    padding-bottom: 5px;
+  }
+  .level .name {
+    font-size: 13.5px;
+  }
+  .intro-pic {
+    display: none;
+  }
+  .intro-say {
+    margin: 2px 0 4px;
+  }
+  .intro-say img {
+    width: 52px;
+    height: 60px;
+  }
+  .intro-say .bubble {
+    max-width: 470px;
+    font-size: 15px;
+    padding: 4px 12px;
+  }
+  .intro-card .find {
+    margin: 2px 0 4px;
+  }
+  /* Überschrift + Vorlesen-Knopf bleiben links vom Ton-Knopf */
+  .final-card .card-head h2 {
+    font-size: 24px;
+  }
+  .part-progress img {
+    width: 26px;
+    height: 26px;
+  }
+  .gold-note {
+    font-size: 14.5px;
+    margin-top: 2px;
+  }
+  .gold-note .gold-got {
+    width: 22px;
+    height: 22px;
+  }
+  .ward-tip {
+    font-size: 14.5px;
+    margin-bottom: 2px;
+  }
+}
+
+@media (max-height: 360px) {
+  .title-flocke {
+    width: 118px;
+  }
+  #scr-title h1 {
+    font-size: 36px;
+  }
+  .title-links .btn {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  #story-art {
+    width: 126px;
+    height: 84px;
+  }
+  .story-text p {
+    font-size: 15px;
+    margin: 3px 0;
+  }
+  .level .pic {
+    height: 44px;
+  }
+  .intro-say img {
+    width: 44px;
+    height: 51px;
+  }
+  .intro-say {
+    margin: 0 0 2px;
+  }
+  .intro-say .bubble {
+    font-size: 14px;
+    padding: 3px 10px;
+  }
+  .intro-card .eyebrow {
+    font-size: 13px;
+  }
+  .intro-card .card-head {
+    margin: 2px 0 4px;
+  }
+  .final-card .card-head h2 {
+    font-size: 21px;
+  }
+  .part-progress img {
+    width: 24px;
+    height: 24px;
+  }
+  .ward-tip {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .story-body {
+    flex-direction: column;
+    text-align: center;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .level .name {
+    font-size: 13.5px;
+  }
+  .part-progress img {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* Ruhige Bilder: keine hüpfenden Buchstaben, kein Wackeln, Karten blenden nur weich ein */
+body.calm #scr-title h1 .ch,
+body.calm .title-flocke,
+body.calm .intro-say img {
+  animation: none;
+}
+
+body.calm .screen.leaving {
+  display: none;
+}
+
+body.calm .screen.visible .card {
+  animation: r2-fade 0.2s ease-out both;
+}
+
+@keyframes r2-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* === /r2-menus === */

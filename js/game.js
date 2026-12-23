@@ -158,6 +158,9 @@ export class Game {
   }
 
   setMenuScene(idx) {
+    // Dieselbe Welt ist schon im Hintergrund (z. B. Karte → Level-Start): nichts neu bauen,
+    // sonst springt die Kamera hinter der Karte zurück.
+    if (this.state === 'menu' && this.menuIdx === idx && this.world) return;
     const def = LEVELS[idx];
     this.world = new World(def);
     this.bg = buildBackground(def.theme, def.length, def.id * 101);
@@ -167,6 +170,56 @@ export class Game {
     this.menuX = 200;
     this.particles = [];
     this.initSnow();
+    this.menuIdx = idx;
+    // Weicher Übergang: die neue Welt taucht kurz aus Schnee-Weiß auf (statt hart umzuspringen)
+    this.fade = Math.max(this.fade, 0.7);
+    this.fadeDir = -1;
+  }
+
+  /**
+   * Kleines Vorschaubild einer Welt für die Menüs (Levelkarte, Level-Start).
+   * Zeichnet die echte Welt in ein eigenes Canvas und stellt danach alles wieder her.
+   * o.x = Kamera links (Welt), o.h = sichtbare Höhe (Welt), o.ground = Bodenlinie (0..1 von oben).
+   */
+  levelThumb(idx, pw = 384, ph = 216, o = {}) {
+    const keys = ['ctx', 'W', 'H', 'dpr', 'scale', 'world', 'bg', 'state', 'player', 'snow', 'particles', 'fade', 'shake', 'thumbMode'];
+    const save = {};
+    for (const k of keys) save[k] = this[k];
+    const camX = this.cam.x;
+    const camY = this.cam.y;
+    const cv = document.createElement('canvas');
+    cv.width = pw;
+    cv.height = ph;
+    try {
+      const def = LEVELS[idx];
+      const wh = o.h || 380;
+      this.ctx = cv.getContext('2d');
+      this.H = wh;
+      this.W = (wh * pw) / ph;
+      this.scale = ph / wh;
+      this.dpr = 1;
+      this.world = new World(def);
+      this.bg = buildBackground(def.theme, def.length, def.id * 101);
+      // Geheimnisse nicht verraten: Goldflocke und Teile bleiben unsichtbar
+      if (this.world.gold) this.world.gold.got = true;
+      for (const pt of this.world.parts) pt.got = true;
+      this.state = 'menu';
+      this.player = null;
+      this.snow = [];
+      this.particles = [];
+      this.fade = 0;
+      this.shake = 0;
+      this.thumbMode = true; // für andere Zeichenfunktionen: nur ein Standbild
+      const cx = o.x ?? 300;
+      this.cam.x = clamp(cx, 0, Math.max(0, this.world.length - this.W));
+      this.cam.y = (this.world.ground.heightAt(this.cam.x + this.W * 0.5) ?? 440) - (o.ground ?? 0.78) * this.H;
+      this.render();
+    } finally {
+      for (const k of keys) this[k] = save[k];
+      this.cam.x = camX;
+      this.cam.y = camY;
+    }
+    return cv;
   }
 
   initSnow() {
@@ -268,6 +321,10 @@ export class Game {
       this.cam.x = 100 + (m < span ? m : span * 2 - m);
       this.cam.y = this.camLimits().max;
       this.updateSnow(dt, 0);
+      if (this.fadeDir) {
+        this.fade = clamp(this.fade + this.fadeDir * dt * 2.2, 0, 1);
+        if (this.fade === 0 && this.fadeDir < 0) this.fadeDir = 0;
+      }
       return;
     }
     if (this.state === 'finale') {
