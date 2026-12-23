@@ -12,6 +12,9 @@ module.exports = {
         return {
         screen: document.body.dataset.screen,
         img: drawn(),
+        // sichtbar und antippbar: in der Mitte der Titel-Flocke liegt wirklich sie (nichts verdeckt sie)
+        vis: getComputedStyle(el).visibility,
+        hit: (() => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el; })(),
         t: window.__flocke.t,
         boot: getComputedStyle(document.getElementById('boot')).display,
         oops: !document.getElementById('oops').hidden,
@@ -20,6 +23,8 @@ module.exports = {
       });
       assert.equal(st.screen, 'title');
       assert.equal(st.img, true, 'Titel-Flocke nicht gezeichnet');
+      assert.equal(st.vis, 'visible', 'Titel-Flocke ist unsichtbar');
+      assert.equal(st.hit, true, 'Titel-Flocke lässt sich nicht antippen');
       assert.ok(st.t > 0, 'Spielschleife läuft nicht');
       assert.equal(st.boot, 'none', 'Ladehinweis bleibt stehen');
       assert.equal(st.oops, false, 'Hoppla-Fenster ohne Grund');

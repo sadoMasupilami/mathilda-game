@@ -21,12 +21,13 @@ module.exports = {
       });
       const st = await page.evaluate(() => {
         const b = document.querySelector('[data-act="play"]');
-        const img = document.getElementById('title-snowman');
+        // Menü-Bilder (<img>) ohne src: unsichtbar statt kaputtem Bild-Symbol
+        const imgs = [...document.querySelectorAll('img.snowman-img:not([src])')];
         return {
           ready: document.body.classList.contains('ready'),
           boot: getComputedStyle(document.getElementById('boot')).display,
           btn: getComputedStyle(b).pointerEvents,
-          img: getComputedStyle(img).visibility,
+          img: imgs.length > 0 && imgs.every((i) => getComputedStyle(i).visibility === 'hidden') ? 'hidden' : 'sichtbar',
         };
       });
       assert.deepEqual(st, { ready: false, boot: 'block', btn: 'none', img: 'hidden' });
@@ -42,9 +43,12 @@ module.exports = {
           boot: getComputedStyle(document.getElementById('boot')).display,
           btn: getComputedStyle(document.querySelector('[data-act="play"]')).pointerEvents,
           img: drawn(),
+          // Titel-Flocke wirklich zu sehen und antippbar (nicht nur gezeichnet)
+          vis: getComputedStyle(el).visibility,
+          hit: (() => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el; })(),
         };
       });
-      assert.deepEqual(st2, { screen: 'title', boot: 'none', btn: 'auto', img: true });
+      assert.deepEqual(st2, { screen: 'title', boot: 'none', btn: 'auto', img: true, vis: 'visible', hit: true });
       const after = await card();
       assert.deepEqual(after, before, `die Titelkarte springt, wenn das Bild kommt: ${before} -> ${after}`);
     } finally {

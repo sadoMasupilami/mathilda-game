@@ -1615,6 +1615,7 @@ body.touch .btn.big {
 .snowman-img {
   aspect-ratio: auto 220 / 290; /* Platz freihalten, bis das Bild da ist (alle Menü-Bilder sind 220×290) */
 }
+/* nur <img>: die lebendige Titel-Flocke ist ein <canvas> (hat nie ein src) – sie ist nur bis zum Spielstart versteckt */
 img.snowman-img:not([src]),
 body:not(.ready) canvas.snowman-img {
   visibility: hidden;
@@ -2229,9 +2230,13 @@ button:focus-visible,
 /* Graue Texte dunkler (Kontrast ≥ 4,5 : 1) */
 .sub,
 .eyebrow,
-.btn.ghost,
 .part-caption {
   color: #4f6f94;
+}
+
+/* Kleine Links auf der halb durchsichtigen Titelkarte: noch dunkler (der Hintergrund wechselt) */
+.btn.ghost {
+  color: #3d5f86;
 }
 
 #btn-music.off {
@@ -2658,3 +2663,63 @@ body:not(.calm).hint-jump #touch [data-btn='jump'] {
   animation: flocke-hint-jump 0.9s ease-in-out infinite;
 }
 /* === /r2-settings === */
+
+/* === r2-fix === */
+/* Geschichte (Touch): jede Anleitung bleibt in einer Zeile („Unten rechts“ bricht nicht mitten durch) */
+.touch-help .th-item {
+  white-space: nowrap;
+}
+
+/* Bild-Spalte auf Geschafft- und Finale-Karte: Flocke, darunter „Neuer Schal!“ (spart in der Textspalte Höhe) */
+.complete-pic {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.complete-pic .new-scarf {
+  margin: 0 0 2px;
+}
+
+.final-body [hidden] {
+  display: none !important;
+}
+
+/* Handy quer: Der Schal-Sticker klebt etwas auf Flockes Schatten, dazu kleinere Teile-Symbole (eine Zeile) –
+   so passt auch die vollste Karte (Rekord + Goldflocke + Schal) ohne Scrollen */
+@media (max-height: 520px) and (orientation: landscape) {
+  .complete-pic .new-scarf {
+    margin-top: -10px;
+  }
+}
+
+@media (max-height: 360px) and (orientation: landscape) {
+  .complete-card .part-progress img {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* Einstellungen aus der Pause: kein „Spielstand löschen“, nur ein kurzer Hinweis */
+.set-pause-hint {
+  display: none;
+  margin: 0;
+  font-size: 14px;
+  font-weight: bold;
+  color: #3d5f86;
+}
+
+#scr-settings.from-pause [data-act='reset-ask'] {
+  display: none;
+}
+
+#scr-settings.from-pause .set-pause-hint {
+  display: block;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .set-pause-hint {
+    font-size: 12.5px;
+  }
+}
+/* === /r2-fix === */

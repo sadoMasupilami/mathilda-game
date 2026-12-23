@@ -194,7 +194,7 @@
       </div>
       <div class="controls-help">
         <div class="kbd-help"><span class="key">←</span><span class="key">→</span> rollen &nbsp; <span class="key">↑</span> / <span class="key wide">Leertaste</span> springen</div>
-        <div class="touch-help"><span class="th-move">Unten links</span>: <b>◀ ▶</b> rollen &nbsp; <span class="th-jump">Unten rechts</span>: <b>⬆</b> springen</div>
+        <div class="touch-help"><span class="th-item"><span class="th-move">Unten links</span>: <b>◀ ▶</b> rollen</span> &nbsp; <span class="th-item"><span class="th-jump">Unten rechts</span>: <b>⬆</b> springen</span></div>
       </div>
       <button class="btn big primary" data-act="story-ok">Los geht's!</button>
     </div>
@@ -274,6 +274,7 @@
         <div class="set-parents">
           <p class="set-info"><b>Für Eltern:</b> Spielstand und Einstellungen bleiben nur auf diesem Gerät. Keine Daten verlassen dieses Gerät – keine Werbung, kein Konto.</p>
           <button class="btn small danger-soft" data-act="reset-ask">Spielstand löschen …</button>
+          <p class="set-pause-hint">Spielstand löschen geht im Titel-Menü.</p>
           <p class="set-msg" id="reset-done" role="status" hidden>Der Spielstand ist gelöscht.</p>
         </div>
         <div class="row">
@@ -344,6 +345,7 @@
         <div class="complete-pic">
           <img id="complete-snowman" class="snowman-img" alt="Flocke">
           <span class="record" id="complete-record" hidden>Neuer Rekord!</span>
+          <span class="new-scarf" id="complete-scarf" hidden><img alt=""> Neuer Schal!</span>
         </div>
         <div>
           <div class="stars" id="complete-stars"></div>
@@ -351,7 +353,6 @@
           <p id="complete-msg"></p>
           <div class="part-progress" id="complete-parts"></div>
           <p class="part-caption" id="complete-parts-txt"></p>
-          <span class="new-scarf" id="complete-scarf" hidden><img alt=""> Neuer Schal!</span>
         </div>
       </div>
       <div class="row">
@@ -373,7 +374,11 @@
         </button>
       </div>
       <div class="final-body">
-        <img id="final-snowman" class="snowman-img big" alt="Flocke, wieder komplett">
+        <div class="complete-pic">
+          <img id="final-snowman" class="snowman-img big" alt="Flocke, wieder komplett">
+          <span class="record" id="final-record" hidden>Neuer Rekord!</span>
+          <span class="new-scarf" id="final-scarf" hidden><img alt=""> Neuer Schal!</span>
+        </div>
         <div class="final-text">
           <p>Danke! Du hast alle Teile gefunden.</p>
           <p>Jetzt schaut Flocke die Polarlichter an.</p>
@@ -386,7 +391,7 @@
       </div>
       <div class="row">
         <button class="btn" data-act="map">Levels</button>
-        <button class="btn" data-act="wardrobe">Schals</button>
+        <button class="btn wardrobe-btn" data-act="wardrobe" id="final-wardrobe">Schals<span class="new-dot" hidden>!</span></button>
         <button class="btn big primary" data-act="title">Zum Anfang</button>
       </div>
     </div>

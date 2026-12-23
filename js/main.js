@@ -52,6 +52,15 @@ function cleanSettings(v) {
   };
 }
 
+/** Aus einem alten Spielstand ableiten, was das Kind schon kann (Grube in Level 1, Feuer in Level 2, Goldflocken). */
+function learnedFrom(best, gold) {
+  const l = {};
+  if (best[1]) l.pit = true;
+  if (best[2]) l.fire = true;
+  if (Object.keys(gold).length) l.gold = true;
+  return l;
+}
+
 function loadProgress() {
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   let d = {};
@@ -73,7 +82,8 @@ function loadProgress() {
     story: !!d.story,
     look: { ...look, scarf: SCARVES.some((s) => s.key === look.scarf) ? look.scarf : 'red' },
     settings: cleanSettings(d.settings),
-    learned: obj(d.learned),
+    // Alter Spielstand (Runde 1) ohne „learned“: was das Kind schon geschafft hat, muss es nicht neu lernen
+    learned: d.learned ? obj(d.learned) : learnedFrom(best, obj(d.gold)),
   };
 }
 const progress = loadProgress();
@@ -618,6 +628,7 @@ function showWardrobe() {
     const btn = document.createElement('button');
     btn.className = `scarf${open ? '' : ' locked'}${progress.look.scarf === sc.key ? ' chosen' : ''}`;
     btn.dataset.scarf = sc.key;
+    btn.setAttribute('aria-pressed', String(progress.look.scarf === sc.key)); // Bildschirmleser: welcher Schal gewählt ist
     const need = sc.gold
       ? `<img src="${goldImage(true)}" alt="Goldflocken:">${sc.gold}`
       : `<b class="st" aria-label="Sterne:">★</b>${sc.stars}`;
@@ -648,7 +659,10 @@ function chooseScarf(key) {
   progress.look.scarf = key;
   saveProgress();
   applyLook();
-  for (const b of document.querySelectorAll('#scarf-list .scarf')) b.classList.toggle('chosen', b.dataset.scarf === key);
+  for (const b of document.querySelectorAll('#scarf-list .scarf')) {
+    b.classList.toggle('chosen', b.dataset.scarf === key);
+    b.setAttribute('aria-pressed', String(b.dataset.scarf === key));
+  }
   const img = $('#wardrobe-snowman');
   img.src = snowmanImage(ALL_PARTS, 1.6);
   img.classList.remove('hop');
@@ -715,11 +729,18 @@ function onLevelComplete(stats) {
   if (stats.gold) progress.gold[lvl.id] = true;
   saveProgress();
 
+  // Neuer Rekord (nur wenn das Level schon einmal geschafft wurde) und neuer Schal – auch nach dem letzten Level
+  const record = played && (stats.stars > prev.stars || stats.flakes > prev.flakes);
+  const newScarf = openScarves().filter((k) => !scarvesBefore.includes(k)).pop();
+
   if (stats.level === LEVELS.length - 1) {
-    showFinale();
+    showFinale(newScarf, record);
     return;
   }
-  $('#complete-snowman').src = snowmanImage(stats.parts, 1.6);
+  // Alle Teile, die Flocke schon hat: aus diesem Lauf und aus allen schon geschafften Levels (auch bei Wiederholung)
+  const owned = LEVELS.filter((l) => progress.best[l.id]).flatMap((l) => l.parts.map((p) => p.id));
+  const have = new Set([...stats.parts, ...owned]);
+  $('#complete-snowman').src = snowmanImage([...have], 1.6);
   $('#complete-stars').innerHTML = [1, 2, 3].map((n) => `<span class="${n <= stats.stars ? 'on' : ''}">★</span>`).join('');
   // Bildschirmleser und Vorlesen: Sterne als Satz
   const starsEl = $('#complete-stars');
@@ -750,7 +771,6 @@ function onLevelComplete(stats) {
   $('#complete-msg').textContent = msgs[stats.stars] || msgs[1];
 
   // Alle Teile von Flocke: gefundene hell, neue hüpfen hinein
-  const have = new Set(stats.parts);
   const fresh = new Set(lvl.parts.map((p) => p.id));
   $('#complete-parts').innerHTML = ALL_PARTS.map(
     (id) =>
@@ -759,10 +779,9 @@ function onLevelComplete(stats) {
       }">`
   ).join('');
   const nParts = ALL_PARTS.filter((id) => have.has(id)).length;
-  $('#complete-parts-txt').textContent = `Flocke hat schon ${nParts} von ${ALL_PARTS.length} Teilen!`;
+  $('#complete-parts-txt').textContent =
+    nParts >= ALL_PARTS.length ? 'Flocke ist schon ganz!' : `Flocke hat schon ${nParts} von ${ALL_PARTS.length} Teilen!`;
 
-  // Neuer Rekord (nur wenn das Level schon einmal geschafft wurde)
-  const record = played && (stats.stars > prev.stars || stats.flakes > prev.flakes);
   const rec = $('#complete-record');
   rec.hidden = !record;
   const starT = (n) => 300 + (n - 1) * 450; // passt zu den CSS-Verzögerungen der Sterne
@@ -772,7 +791,6 @@ function onLevelComplete(stats) {
   completeArm = Math.min(2000, Math.max(800, (record ? recT : starT(stats.stars)) + 400));
 
   // Neuer Schal freigeschaltet?
-  const newScarf = openScarves().filter((k) => !scarvesBefore.includes(k)).pop();
   const ns = $('#complete-scarf');
   ns.hidden = !newScarf;
   if (newScarf) ns.querySelector('img').src = scarfImage(newScarf);
@@ -786,10 +804,16 @@ function onLevelComplete(stats) {
 }
 
 // Finale nach dem letzten Level: erst das große Fest im Spiel, dann die Abschlusskarte
-function showFinale() {
+function showFinale(newScarf, record) {
   const stars = starSum();
   const gold = goldSum();
   $('#final-snowman').src = snowmanImage(ALL_PARTS, 1.75);
+  // Auch hier: neuer Rekord, neuer Schal (und der rote Punkt am Schals-Knopf)
+  $('#final-record').hidden = !record;
+  const ns = $('#final-scarf');
+  ns.hidden = !newScarf;
+  if (newScarf) ns.querySelector('img').src = scarfImage(newScarf);
+  $('#final-wardrobe .new-dot').hidden = openScarves().length <= (Number(progress.scarvesSeen) || 1);
   $('#final-stars').innerHTML = `<b class="st">★</b> ${stars} von ${MAX_STARS} Sternen`;
   $('#final-gold').innerHTML = `<img src="${goldImage(true)}" alt=""> Goldflocken: ${gold} von ${GOLD_TOTAL}`;
   // Ein klares nächstes Ziel: erst die Goldflocken, dann die Sterne für den Regenbogen-Schal
@@ -825,13 +849,12 @@ document.addEventListener('click', (e) => {
     case 'story':
       showStory(); // Geschichte noch einmal ansehen
       break;
-    case 'story-ok': {
-      const first = !progress.story;
+    case 'story-ok':
       progress.story = true;
       saveProgress();
-      showIntro(first ? 0 : Math.min(progress.unlocked, LEVELS.length) - 1);
+      // weiter beim letzten offenen Level (auch wer zuerst über „Levels“ gespielt hat)
+      showIntro(Math.min(progress.unlocked, LEVELS.length) - 1);
       break;
-    }
     case 'map':
       showMap();
       break;
@@ -921,7 +944,7 @@ input.onKey = (code, ev) => {
     else if (game.state === 'paused' && scr !== 'settings') resume();
     else if (code === 'Escape' && performance.now() >= keyGuardUntil) {
       // Escape = zurück in den Menüs
-      const back = { map: 'title', story: 'title', intro: 'map', wardrobe: 'map' }[scr];
+      const back = { map: 'title', story: 'title', intro: 'map', wardrobe: 'map', complete: 'map', final: 'title' }[scr];
       if (back) {
         sound.sfx('click');
         if (back === 'title') showTitle();
@@ -931,6 +954,9 @@ input.onKey = (code, ev) => {
   } else if (code === 'KeyM') {
     sound.setMuted(!sound.muted);
     updateMuteUI();
+  } else if (ARROWS[code] && ARROW_SCREENS.includes(scr)) {
+    // Pfeiltasten in Menüs: Fokus zum nächsten/vorigen Knopf (nicht gleich nach dem Erscheinen eines Bildschirms)
+    if (performance.now() >= keyGuardUntil) moveFocus(ARROWS[code]);
   } else if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && body.dataset.screen !== 'game') {
     // Kein zusätzlicher Browser-Klick auf den fokussierten Knopf (sonst doppelte Aktion)
     ev?.preventDefault();
@@ -943,6 +969,22 @@ input.onKey = (code, ev) => {
     if (target) target.click();
   }
 };
+
+/** Fokus in der sichtbaren Seite einen Knopf weiter (dir = 1) oder zurück (dir = -1), am Ende wieder von vorn. */
+const ARROWS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+// Nur in reinen Menüs. Auf Geschichte, Level-Start, Pause, Geschafft und Finale bleiben die Pfeile ohne Wirkung:
+// Dort kommt das Kind direkt vom Spielen (Finger auf ← → ↑), und Leertaste/Enter soll der Hauptknopf bleiben
+// (sonst wird aus „↑ + Leertaste“ schnell „Level neu starten“).
+const ARROW_SCREENS = ['title', 'map', 'wardrobe', 'settings'];
+function moveFocus(dir) {
+  const scr = document.querySelector('.screen.visible');
+  if (!scr) return;
+  const list = [...scr.querySelectorAll('button')].filter((b) => shown(b) && !b.disabled && !b.closest('[hidden], [inert]'));
+  if (!list.length) return;
+  const i = list.indexOf(document.activeElement);
+  const next = i < 0 ? defaultButton() || list[0] : list[(i + dir + list.length) % list.length];
+  next?.focus({ preventScroll: false });
+}
 
 // Nach einem Maus-/Fingerklick den Fokus vom Knopf nehmen (sonst löst Enter ihn später erneut aus)
 document.addEventListener('click', (e) => {
@@ -1137,7 +1179,9 @@ document.addEventListener('click', (e) => {
   if (ok) {
     b.classList.add('speaking');
     sound.duck?.(Math.min(20, 1 + text.length * 0.075)); // Musik leiser, solange vorgelesen wird
-    readSigns = true; // wer „Vorlesen“ benutzt, bekommt in dieser Sitzung auch die Schilder im Spiel vorgelesen
+    // wer „Vorlesen“ benutzt, bekommt in dieser Sitzung auch die Schilder im Spiel vorgelesen
+    // (außer der Schalter „Vorlesen im Spiel“ wurde in dieser Sitzung schon von Hand gestellt)
+    if (!readPicked) readSigns = true;
   }
 });
 
@@ -1146,6 +1190,7 @@ document.addEventListener('click', (e) => {
 // Flocke liest vor, wenn „Vorlesen im Spiel“ an ist oder das Kind in dieser Sitzung schon „Vorlesen“ benutzt hat.
 // ---------------------------------------------------------------------------
 let readSigns = false;
+let readPicked = false; // Schalter „Vorlesen im Spiel“ in dieser Sitzung von Hand gestellt
 const SAY_PRIO = { sign: 1, banner: 1, hint: 2, part: 2, gold: 2 };
 let sayNow = null; // was gerade gesprochen wird
 let sayQ = []; // was danach drankommt
@@ -1165,9 +1210,16 @@ function speakable(text) {
     .replace(/mit\s+↑/g, 'mit Pfeil nach oben')
     .replace(/mit\s+←/g, 'mit Pfeil nach links')
     .replace(/mit\s+→/g, 'mit Pfeil nach rechts')
+    .replace(/zurück\s*←/g, 'zurück') // „Roll zurück ←“
+    .replace(/↑/g, 'Pfeil nach oben') // „Drück ↑ …“, „Halte → gedrückt“
+    .replace(/→/g, 'Pfeil nach rechts')
+    .replace(/←/g, 'Pfeil nach links')
     .replace(/◀\s*▶/g, 'die Pfeil-Knöpfe')
+    .replace(/mit\s+◀/g, 'mit dem linken Pfeil')
+    .replace(/mit\s+▶/g, 'mit dem rechten Pfeil')
     .replace(/◀/g, 'den linken Pfeil')
     .replace(/▶/g, 'den rechten Pfeil')
+    .replace(/mit\s+⬆/g, 'mit dem Sprung-Knopf')
     .replace(/⬆/g, 'den Sprung-Knopf')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1185,6 +1237,11 @@ function sayStart(it) {
 function sayDone() {
   sayNow = null;
   sound.duck?.(0);
+  // Ton gerade ausgeschaltet (oder Vorlesen aus)? Dann nicht mit dem nächsten Satz weitermachen
+  if (sound.muted || !wantsReading()) {
+    sayQ = [];
+    return;
+  }
   const now = performance.now();
   while (sayQ.length) {
     const it = sayQ.shift();
@@ -1316,7 +1373,7 @@ function renderSettings() {
   const vals = {
     music: sound.musicOn !== false,
     sound: !sound.muted,
-    autoRead: !!progress.settings.autoRead,
+    autoRead: wantsReading(), // was wirklich gilt (auch „Vorlesen“ auf einer Karte schaltet es für diese Sitzung an)
     assist: !!progress.settings.assist,
     calm: calmOn(),
     lefty: !!progress.settings.lefty,
@@ -1349,7 +1406,13 @@ function toggleSetting(key) {
     const next = !calmOn();
     // Gleich wie am Gerät eingestellt? Dann wieder dem Gerät folgen
     s.calm = next === osCalm() ? 'auto' : next ? 'on' : 'off';
-  } else if (key === 'assist' || key === 'lefty' || key === 'autoRead') {
+  } else if (key === 'autoRead') {
+    // Der Schalter zeigt und steuert, was wirklich gilt
+    const next = !wantsReading();
+    s.autoRead = next;
+    readSigns = next;
+    readPicked = true;
+  } else if (key === 'assist' || key === 'lefty') {
     s[key] = !s[key];
   } else {
     return;
@@ -1364,6 +1427,8 @@ function toggleSetting(key) {
 let settingsFrom = 'title';
 function openSettings() {
   settingsFrom = game.state === 'paused' ? 'pause' : 'title';
+  // Aus der Pause kein „Spielstand löschen“: das laufende Level würde den Stand gleich wieder füllen
+  $('#scr-settings').classList.toggle('from-pause', settingsFrom === 'pause');
   askReset(false);
   $('#reset-done').hidden = true;
   show('scr-settings');
@@ -1412,6 +1477,9 @@ function resetProgress() {
   Object.assign(progress, loadProgress());
   progress.settings = keep; // auch wenn der Speicher gesperrt ist
   game.learned = progress.learned;
+  // Merker der Sitzung auch zurücksetzen: Das nächste Kind trifft Pieps wieder und hört, wofür Goldflocken gut sind
+  game.piepsMet = false;
+  game.goldTold = false;
   applyLook();
   askReset(false);
   sound.sfx('pop');
